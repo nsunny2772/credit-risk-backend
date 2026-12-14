@@ -9,7 +9,14 @@ import { withServer } from "@tests/http-test-server";
 
 const app = (
   database: HealthDatabase = { configured: false, check: async () => false },
-) => createApp({ database, config: loadConfig({ LOG_LEVEL: "silent" }) });
+) =>
+  createApp({
+    database,
+    config: loadConfig({
+      APPLICATION_MODE: "legacy_demo",
+      LOG_LEVEL: "silent",
+    }),
+  });
 
 describe("API", () => {
   it("serves liveness without a database", async () => {
@@ -60,14 +67,26 @@ describe("API", () => {
   });
   it("rejects invalid ports", () => {
     assert.throws(
-      () => loadConfig({ PORT: "invalid" }),
+      () => loadConfig({ APPLICATION_MODE: "legacy_demo", PORT: "invalid" }),
       /Invalid environment configuration/,
     );
   });
   it("accepts quoted database URLs from Docker env files", () => {
     const url = "postgresql://user:password@example.invalid/app";
-    assert.equal(loadConfig({ DATABASE_URL: `"${url}"` }).databaseUrl, url);
-    assert.equal(loadConfig({ DATABASE_URL: `'${url}'` }).databaseUrl, url);
-    assert.equal(loadConfig({ DATABASE_URL: url }).databaseUrl, url);
+    assert.equal(
+      loadConfig({ APPLICATION_MODE: "legacy_demo", DATABASE_URL: `"${url}"` })
+        .databaseUrl,
+      url,
+    );
+    assert.equal(
+      loadConfig({ APPLICATION_MODE: "legacy_demo", DATABASE_URL: `'${url}'` })
+        .databaseUrl,
+      url,
+    );
+    assert.equal(
+      loadConfig({ APPLICATION_MODE: "legacy_demo", DATABASE_URL: url })
+        .databaseUrl,
+      url,
+    );
   });
 });

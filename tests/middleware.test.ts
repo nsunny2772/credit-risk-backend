@@ -9,10 +9,56 @@ import { withServer } from "@tests/http-test-server";
 const app = (env: NodeJS.ProcessEnv = {}) =>
   createApp({
     database: { configured: false, check: async () => false },
-    config: loadConfig({ LOG_LEVEL: "silent", ...env }),
+    config: loadConfig({
+      APPLICATION_MODE: "legacy_demo",
+      LOG_LEVEL: "silent",
+      ...env,
+    }),
   });
 
 describe("backend middleware", () => {
+  it("permits idempotent assessment, investigation and retry preflights only for the configured origin", async () => {
+    await withServer(
+      app({ CORS_ORIGIN: "https://workbench.example" }),
+      async (base) => {
+        for (const path of [
+          "/api/cases/C-2084/assessments",
+          "/api/cases/C-2084/investigations",
+          "/api/cases/C-2084/investigations/00000000-0000-4000-8000-000000000000/retry",
+        ]) {
+          for (const origin of [
+            "https://workbench.example",
+            "https://unrelated.example",
+          ]) {
+            const response = await fetch(`${base}${path}`, {
+              method: "OPTIONS",
+              headers: {
+                Origin: origin,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers":
+                  "content-type,idempotency-key",
+              },
+            });
+            assert.equal(response.status, 204);
+            assert.equal(
+              response.headers.get("access-control-allow-origin"),
+              origin === "https://workbench.example" ? origin : null,
+            );
+            const headers = (
+              response.headers.get("access-control-allow-headers") ?? ""
+            )
+              .toLowerCase()
+              .split(",")
+              .map((value) => value.trim());
+            assert.ok(headers.includes("idempotency-key"));
+            assert.ok(headers.includes("content-type"));
+            assert.ok(headers.includes("authorization"));
+            assert.ok(!headers.includes("*"));
+          }
+        }
+      },
+    );
+  });
   it("sets security headers and a server-generated request ID", async () => {
     await withServer(app(), async (base) => {
       const result = await fetch(`${base}/health`);
@@ -76,11 +122,12 @@ describe("backend middleware", () => {
   });
   it("validates middleware settings without echoing environment values", () => {
     assert.throws(
-      () => loadConfig({ RATE_LIMIT_MAX: "-1" }),
+      () =>
+        loadConfig({ APPLICATION_MODE: "legacy_demo", RATE_LIMIT_MAX: "-1" }),
       /Invalid environment configuration/,
     );
     assert.throws(
-      () => loadConfig({ CORS_ORIGIN: "*" }),
+      () => loadConfig({ APPLICATION_MODE: "legacy_demo", CORS_ORIGIN: "*" }),
       /Invalid environment configuration/,
     );
   });

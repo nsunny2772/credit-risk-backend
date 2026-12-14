@@ -2,8 +2,10 @@ name: CI
 
 on:
   push:
+    branches-ignore: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -17,6 +19,29 @@ jobs:
     name: backend checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 56379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: underwriting_test_ci
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-ci-admin-only
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     steps:
       - name: Check out source
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -36,8 +61,18 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Prepare tenant isolation and pgvector integration fixtures
+        env:
+          UNDERWRITING_SETUP_DATABASE_URL: postgresql://postgres:synthetic-ci-admin-only@127.0.0.1:55432/underwriting_test_ci
+        run: node --import tsx tests/setup-underwriting-db.ts
+
       - name: Check formatting
         run: npm run format:check
 
       - name: Run application checks
+        env:
+          JOB_TEST_REDIS_URL: redis://127.0.0.1:56379/0
         run: npm run check

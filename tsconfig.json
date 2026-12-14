@@ -4,6 +4,10 @@
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "strict": true,
+    "strictPropertyInitialization": false,
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "useDefineForClassFields": false,
     "noUncheckedIndexedAccess": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
@@ -30,5 +34,5 @@
       "@tests/*": ["./tests/*.ts"]
     }
   },
-  "include": ["src", "tests", "neon.ts"]
+  "include": ["src", "tests"]
 }

@@ -1,4 +1,4 @@
-node_modules/
+node_modules
 dist/
 coverage/
 .env
@@ -13,3 +13,6 @@ AGENTS.md
 V1_CHECKLIST.md
 CODING_PATTERNS.md
 PROJECT_BRIEF.md
+
+docs/
+instructions/

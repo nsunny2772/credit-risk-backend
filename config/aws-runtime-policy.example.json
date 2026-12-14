@@ -1,0 +1,29 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "PrivateDocumentArtifacts",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject"],
+      "Resource": "arn:aws:s3:::REPLACE_PRIVATE_BUCKET/tenants/*"
+    },
+    {
+      "Sid": "AsyncDocumentAnalysis",
+      "Effect": "Allow",
+      "Action": [
+        "textract:StartDocumentAnalysis",
+        "textract:GetDocumentAnalysis"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": { "aws:RequestedRegion": "REPLACE_REGION" }
+      }
+    },
+    {
+      "Sid": "ApprovedModelOnly",
+      "Effect": "Allow",
+      "Action": "bedrock:InvokeModel",
+      "Resource": "arn:aws:bedrock:REPLACE_REGION::foundation-model/REPLACE_APPROVED_MODEL_ID"
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 import type { ErrorRequestHandler } from "express";
 
+import { AppError } from "@utils/app-error";
+
 export const errorHandler: ErrorRequestHandler = (
   error: unknown,
   _request,
@@ -7,6 +9,13 @@ export const errorHandler: ErrorRequestHandler = (
   next,
 ) => {
   if (response.headersSent) return next(error);
+  if (error instanceof AppError) {
+    response.status(error.status).json({
+      requestId: response.locals.requestId,
+      error: { code: error.code, message: error.message },
+    });
+    return;
+  }
   const type =
     error && typeof error === "object" && "type" in error
       ? error.type
@@ -16,7 +25,9 @@ export const errorHandler: ErrorRequestHandler = (
       ? 400
       : type === "entity.too.large"
         ? 413
-        : 500;
+        : type === "encoding.unsupported"
+          ? 415
+          : 500;
   response.status(status).json({
     requestId: response.locals.requestId,
     error: {
