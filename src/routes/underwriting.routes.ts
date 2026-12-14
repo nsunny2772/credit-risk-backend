@@ -25,7 +25,6 @@ import createApplicationRepository from "@repositories/application.repository";
 import createTenantPolicyRepository from "@repositories/tenant-policy.repository";
 import createEmbeddingService from "@services/embedding.service";
 import createLocalWorkspaceService from "@services/localWorkspace.service";
-import createIdentityService from "@services/identity.service";
 import type { UnderwritingRoutesInput } from "@src/types/routes.types";
 import { createDocumentUploadRoutes } from "@routes/document-upload.routes";
 import { AppError } from "@utils/app-error";
@@ -33,7 +32,6 @@ import { AppError } from "@utils/app-error";
 export const createUnderwritingRoutes = ({
   database,
   config,
-  verify = createIdentityService(config),
   storage = createS3Storage({ config }),
   producer,
 }: UnderwritingRoutesInput) => {
@@ -43,19 +41,11 @@ export const createUnderwritingRoutes = ({
     createApplicationRepository(database),
   );
   const local = createLocalWorkspaceService({
-    config,
     repository: createApplicationRepository(database),
   });
-  if (config.localWorkspaceEnabled) {
-    router.use(local.guard);
-    router.get("/workspace", local.describe);
-    router.use("/organizations/:organizationId", local.restrictWorkspace);
-  } else {
-    router.use(async (request, response, next) => {
-      response.locals.identity = await verify(request.header("Authorization"));
-      next();
-    });
-  }
+  router.use(local.guard);
+  router.get("/workspace", local.describe);
+  router.use("/organizations/:organizationId", local.restrictWorkspace);
   router.param("organizationId", (request, _response, next, id: string) => {
     if (!z.string().uuid().safeParse(id).success)
       return next(new AppError(400, "INVALID_ID", "Invalid organization ID"));
@@ -67,10 +57,6 @@ export const createUnderwritingRoutes = ({
       return next(new AppError(400, "INVALID_ID", "Invalid application ID"));
     next();
   });
-  if (!config.localWorkspaceEnabled) {
-    router.get("/organizations", controller.organizations);
-    router.post("/organizations", controller.createOrganization);
-  }
   router.get("/organizations/:organizationId/applications", controller.list);
   router.post("/organizations/:organizationId/applications", controller.create);
   router.get(

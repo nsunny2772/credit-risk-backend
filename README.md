@@ -214,11 +214,13 @@ Policy answers and the four assessment agents use `amazon.nova-micro-v1:0` when 
 
 Grant `bedrock:InvokeModel` on `arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-micro-v1:0` in addition to the Titan embedding resource. No inference calls or tests have been run for this configuration; account model access remains unverified.
 
-## Local workspace access
+## Single-workspace access
 
-For the desktop app, enable `LOCAL_WORKSPACE_ENABLED=true` with `HOST=127.0.0.1`, `TRUST_PROXY_HOPS=0` and a loopback `ALLOWED_ORIGIN`. Production or non-loopback configurations fail startup when enabled. The mode is disabled by default; other deployments retain JWT verification.
+Underwriting APIs do not require a login or bearer token. GET `/api/underwriting/workspace` resolves or creates one server-managed workspace. All requests use the same explicitly unverified operator label; client headers cannot select an identity. Existing operator and workspace names are retained to preserve stored records.
 
-GET `/api/underwriting/workspace` resolves or creates one workspace on first use. Local requests use an explicitly unverified operator label. Socket, Host and Origin checks limit access to the configured local frontend, and organization paths are restricted to the resolved workspace. Organization selection/registration endpoints are unavailable in this mode. Database role, RLS and independent-review checks remain. This mode cannot establish independent reviewer identity. No requests, tests or database changes have been run to exercise this flow.
+Organization selection/registration routes are unavailable. Organization paths are restricted to the resolved workspace. Validation, database role checks, row security, rate limits, cost limits and review constraints remain. This is public access, not authenticated authorization: anyone who can reach the API can access the shared workspace and its enabled actions, including paid provider operations. CORS only controls browser response access. Use synthetic data until authentication is added.
+
+No `LOCAL_WORKSPACE_ENABLED` flag is needed to access the API. The existing development-only flag remains restricted to loopback development and controls optional local policy indexing. Database configuration and applied migrations are still required for workspace and application records. Without them, business requests return `503 DATABASE_UNAVAILABLE`; `/health` only reports process liveness.
 
 ### Local policy indexing
 
@@ -228,7 +230,7 @@ Embedding preparation/queue IDs are idempotent, so a failed enqueue can be retri
 
 ## Basic ARM64 API image and inline EC2 deployment
 
-This phase packages only the API. The existing server starts without database, Redis or provider settings; `GET /health` returns HTTP 200 with `{"status":"ok","service":"credit-risk-api"}`. The Docker context excludes `.env` and local credentials, so local integration settings are not inherited. No worker is started, and no auth checks or configuration validation are removed. `/health` is process liveness; `/health/dependencies` correctly returns 503 while services are not configured. Business endpoints are not ready for use in this phase.
+This phase packages only the API. The existing server starts without database, Redis or provider settings; `GET /health` returns HTTP 200 with `{"status":"ok","service":"credit-risk-api"}`. The Docker context excludes `.env` and local credentials, so local integration settings are not inherited. No worker is started. Configuration validation remains; underwriting access follows the single-workspace policy above. `/health` is process liveness; `/health/dependencies` correctly returns 503 while services are not configured. Business endpoints are not ready for use in this phase.
 
 The multi-stage Dockerfile uses the verified Node.js 24.22.2 Debian slim multi-platform digest, locked production dependencies, compiled JavaScript, a non-root user and a direct Node command for signal handling. It supports `linux/arm64`. Production installs skip lifecycle scripts. The lockfile includes optional msgpackr extraction acceleration with Linux ARM64 prebuilds; msgpackr retains its JavaScript fallback. No non-optional runtime dependency excludes ARM64 in its package metadata. The workflow is configured to verify ARM64 build and startup with an isolated smoke step before publication; an actual hosted run is still pending.
 
