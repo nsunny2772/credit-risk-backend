@@ -37,7 +37,7 @@ export const createRoutes = ({
   );
   if (config.applicationMode === "underwriting") {
     router.use(
-      "/api/underwriting",
+      "/api/workbench",
       createUnderwritingRoutes({ database, config, producer }),
     );
     return router;

@@ -28,7 +28,7 @@ describe("underwriting workspace and boundaries", () => {
       async (base) => {
         assert.equal((await fetch(base + "/api/borrowers")).status, 404);
         assert.equal(
-          (await fetch(base + "/api/underwriting/organizations")).status,
+          (await fetch(base + "/api/workbench/organizations")).status,
           404,
         );
         const platform = await (await fetch(base + "/api/platform")).json();
@@ -36,7 +36,7 @@ describe("underwriting workspace and boundaries", () => {
         assert.equal(platform.retrieval, "pgvector");
         assert.equal(platform.authentication, "local_operator");
         assert.equal(platform.operatorVerified, false);
-        const workspace = await fetch(base + "/api/underwriting/workspace");
+        const workspace = await fetch(base + "/api/workbench/workspace");
         assert.equal(workspace.status, 503);
         assert.equal(
           (await workspace.json()).error.code,
