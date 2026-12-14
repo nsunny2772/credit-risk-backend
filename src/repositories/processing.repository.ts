@@ -7,6 +7,7 @@ import {
   JobErrorCategory,
 } from "@constants/job.constants";
 import { DocumentStatus, DocumentType } from "@models/document.model";
+import { DocumentRemovalEntity } from "@src/entities/documentRemoval.entity";
 import { DocumentEntity } from "@src/entities/document.entity";
 import { PolicyExtractionEntity } from "@src/entities/policyExtraction.entity";
 import { PolicyVersionEntity } from "@src/entities/policyVersion.entity";
@@ -110,6 +111,13 @@ const createProcessingRepository = ({
       organizationId: payload.tenantId,
       run: async (db) => {
         const manager = requireEntityManager(db);
+        if (
+          await manager.getRepository(DocumentRemovalEntity).existsBy({
+            organizationId: payload.tenantId,
+            documentId: payload.documentId,
+          })
+        )
+          return null;
         const processing = manager.getRepository(ProcessingEntity);
         const record = await processing.findOne({
           where: {
@@ -144,8 +152,9 @@ const createProcessingRepository = ({
             payload.policyId ||
           version.originalObjectKey !== original.objectKey ||
           version.originalSha256 !== original.sha256 ||
-          version.policyKey !== original.policyKey ||
-          version.version !== original.policyVersion
+          (!original.uploadFirst &&
+            (version.policyKey !== original.policyKey ||
+              version.version !== original.policyVersion))
         ) {
           const { code, message } = INVALID_DOCUMENT;
           throwError(409, code, message);

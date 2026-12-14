@@ -8,6 +8,19 @@ config({
   quiet: true,
 });
 const schema = yup.object({
+  POLICY_METADATA_LLM_ENABLED: yup.boolean().default(false),
+  POLICY_METADATA_CONFIDENCE: yup.number().min(0.5).max(1).default(0.95),
+  POLICY_METADATA_MAX_PAGES: yup.number().integer().min(1).max(20).default(5),
+  POLICY_METADATA_MAX_CHARACTERS: yup
+    .number()
+    .integer()
+    .min(1000)
+    .max(50000)
+    .default(20000),
+  POLICY_APPROVAL_MODE: yup
+    .string()
+    .oneOf(["independent", "shared_operator"])
+    .optional(),
   LOCAL_WORKSPACE_ENABLED: yup.boolean().default(false),
   BEDROCK_ACCESS_KEY_ID: yup.string().trim().default(""),
   BEDROCK_SECRET_ACCESS_KEY: yup.string().trim().default(""),
@@ -234,6 +247,18 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env) => {
     .trim()
     .replace(/^(['"])(.*)\1$/, "$2");
   return {
+    metadataLlmEnabled: settings.POLICY_METADATA_LLM_ENABLED,
+    metadataModel: (
+      env.BEDROCK_METADATA_MODEL_ID ??
+      env.BEDROCK_POLICY_MODEL_ID ??
+      ""
+    ).trim(),
+    metadataConfidence: settings.POLICY_METADATA_CONFIDENCE,
+    metadataMaximumPages: settings.POLICY_METADATA_MAX_PAGES,
+    metadataMaximumCharacters: settings.POLICY_METADATA_MAX_CHARACTERS,
+    allowSelfPolicyApproval:
+      settings.NODE_ENV === "development" &&
+      settings.POLICY_APPROVAL_MODE !== "independent",
     policyEmbeddingEnabled: settings.POLICY_EMBEDDING_ENABLED,
     policyEmbeddingProvider: settings.POLICY_EMBEDDING_PROVIDER,
     policyEmbeddingModel: settings.POLICY_EMBEDDING_MODEL,

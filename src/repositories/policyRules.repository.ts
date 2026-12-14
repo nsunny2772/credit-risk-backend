@@ -7,6 +7,8 @@ import { RuleSetStatus as Status } from "@constants/policy-rules.constants";
 import { ruleSetSchema } from "@models/policy-rules.model";
 import { PolicyRuleSetEntity } from "@src/entities/policyRuleSet.entity";
 import { PolicyRuleEvaluationEntity } from "@src/entities/policyRuleEvaluation.entity";
+import { DOCUMENT_ERRORS } from "@constants/upload-document.constants";
+import { DocumentRemovalEntity } from "@src/entities/documentRemoval.entity";
 import { PolicyVersionEntity } from "@src/entities/policyVersion.entity";
 import { PolicyDocumentChunkEntity } from "@src/entities/policyDocumentChunk.entity";
 import { PolicyChunkRunEntity } from "@src/entities/policyChunkRun.entity";
@@ -29,7 +31,10 @@ import { requireEntityManager } from "@utils/entity-manager";
 import evaluatePolicyRules from "@utils/policy-rule-evaluator";
 import { throwError } from "@utils/throw-error";
 
-const createPolicyRulesRepository = ({ database }: PolicyRulesDependencies) => {
+const createPolicyRulesRepository = ({
+  database,
+  allowSelfPolicyApproval = false,
+}: PolicyRulesDependencies) => {
   const tenants = createTenantService(database);
   const create = async ({
     identity,
@@ -383,6 +388,15 @@ const createPolicyRulesRepository = ({ database }: PolicyRulesDependencies) => {
       allowed: ["owner", "admin", "reviewer"],
       run: async (db, actor) => {
         const manager = requireEntityManager(db);
+        if (
+          await manager
+            .getRepository(DocumentRemovalEntity)
+            .existsBy({ organizationId, documentId: policyVersionId })
+        ) {
+          const { POLICY_REMOVED } = DOCUMENT_ERRORS;
+          const { code, message } = POLICY_REMOVED;
+          throwError(410, code, message);
+        }
         const repository = manager.getRepository(PolicyVersionEntity);
         const policy = await repository.findOne({
           where: { organizationId, id: policyVersionId },
@@ -393,14 +407,16 @@ const createPolicyRulesRepository = ({ database }: PolicyRulesDependencies) => {
         if (action === "approve") {
           if (
             policy.status !== "draft" ||
-            policy.createdBy === actor.subject ||
+            (!allowSelfPolicyApproval && policy.createdBy === actor.subject) ||
             !effectiveFrom ||
             (effectiveTo && effectiveTo < effectiveFrom)
           )
             throwError(
               409,
               "POLICY_APPROVAL_CONFLICT",
-              "An independent reviewer and valid dates are required to approve a draft policy",
+              allowSelfPolicyApproval
+                ? "A draft policy and valid effective dates are required"
+                : "An independent reviewer and valid dates are required to approve a draft policy",
             );
           const sources = await manager
             .getRepository(PolicyChunkRunEntity)
@@ -425,6 +441,10 @@ const createPolicyRulesRepository = ({ database }: PolicyRulesDependencies) => {
               "POLICY_SOURCE_UNACCEPTED",
               "Policy approval requires accepted completed source chunks",
             );
+          await db.query(
+            "SELECT set_config('app.policy_approval_mode', $1, true)",
+            [allowSelfPolicyApproval ? "shared_operator" : "independent"],
+          );
           await repository.update(
             { organizationId, id: policyVersionId },
             {
@@ -454,6 +474,10 @@ const createPolicyRulesRepository = ({ database }: PolicyRulesDependencies) => {
           resourceId: policyVersionId,
           details: {
             reason,
+            approvalMode: allowSelfPolicyApproval
+              ? "shared_operator"
+              : "independent",
+            operatorVerified: false,
             effectiveFrom: effectiveFrom ?? null,
             effectiveTo: effectiveTo ?? null,
           },

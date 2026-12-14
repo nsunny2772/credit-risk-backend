@@ -19,6 +19,7 @@ import type {
   ExtractionMutation,
   LoadExtractionInput,
 } from "@src/types/extraction.types";
+import { recordAuditEvent } from "@repositories/audit.repository";
 import { requireEntityManager } from "@utils/entity-manager";
 import { throwError } from "@utils/throw-error";
 
@@ -56,7 +57,7 @@ const createExtractionRepository = ({
           const { code, message } = ATTEMPT_EXPIRED;
           throwError(409, code, message);
         }
-        const value = await run(manager);
+        const value = await run(manager, db);
         return value;
       },
     });
@@ -117,7 +118,7 @@ const createExtractionRepository = ({
   const recordStarted = async (input: PersistJobInput) => {
     await mutate({
       attempt: input,
-      run: async (manager) => {
+      run: async (manager, db) => {
         const record = await load({ manager, attempt: input });
         if (
           record.textractJobId &&
@@ -126,6 +127,18 @@ const createExtractionRepository = ({
           const { code, message } = EXTRACTION_INTEGRITY;
           throwError(503, code, message);
         }
+        if (!record.textractJobId)
+          await recordAuditEvent({
+            db,
+            actor: {
+              subject: "background-worker",
+              organizationId: record.organizationId,
+              role: "admin",
+            },
+            action: "policy_textract.started",
+            resourceId: record.documentId,
+            details: { pipelineVersion: record.pipelineVersion },
+          });
         await manager.getRepository(PolicyExtractionEntity).update(
           { organizationId: record.organizationId, id: record.id },
           {
@@ -202,8 +215,39 @@ const createExtractionRepository = ({
   const complete = async (input: CompleteExtractionInput) => {
     await mutate({
       attempt: input,
-      run: async (manager) => {
+      run: async (manager, db) => {
         const record = await load({ manager, attempt: input });
+        await recordAuditEvent({
+          db,
+          actor: {
+            subject: "background-worker",
+            organizationId: record.organizationId,
+            role: "admin",
+          },
+          action: "policy_textract.completed",
+          resourceId: record.documentId,
+          details: {
+            pipelineVersion: record.pipelineVersion,
+            status: input.quality.status,
+            metrics: input.quality.metrics,
+          },
+        });
+        if (input.quality.status === ProcessingStatus.REVIEW_REQUIRED)
+          await recordAuditEvent({
+            db,
+            actor: {
+              subject: "background-worker",
+              organizationId: record.organizationId,
+              role: "admin",
+            },
+            action: "policy_extraction.flagged",
+            resourceId: record.documentId,
+            details: {
+              warningCodes: input.quality.warnings.map(
+                (warning) => warning.code,
+              ),
+            },
+          });
         await manager.getRepository(PolicyExtractionEntity).update(
           { organizationId: record.organizationId, id: record.id },
           {

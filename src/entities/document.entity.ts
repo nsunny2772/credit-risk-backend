@@ -10,7 +10,6 @@ import {
 
 import { ApplicationEntity } from "@src/entities/application.entity";
 import { OrganizationEntity } from "@src/entities/organization.entity";
-
 import type { DocumentType, DocumentStatus } from "@models/document.model";
 
 @Entity({ name: "documents", schema: "underwriting" })
@@ -78,6 +77,9 @@ export class DocumentEntity {
 
   @Column({ type: "text" })
   title: string;
+
+  @Column({ type: "boolean", name: "upload_first", default: false })
+  uploadFirst: boolean;
 
   @Column({ type: "text", name: "policy_key", nullable: true })
   policyKey: string | null;

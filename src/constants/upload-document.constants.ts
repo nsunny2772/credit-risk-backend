@@ -1,4 +1,13 @@
 export const DOCUMENT_ERRORS = {
+  POLICY_REMOVED: {
+    code: "POLICY_REMOVED",
+    message: "This policy was removed from the active list",
+  },
+  POLICY_DELETE_BLOCKED: {
+    code: "POLICY_DELETE_BLOCKED",
+    message:
+      "Retire an approved policy and wait for active processing to finish before deleting it",
+  },
   DOCUMENT_NOT_FOUND: {
     code: "DOCUMENT_NOT_FOUND",
     message: "Document not found",

@@ -1,4 +1,4 @@
-import type { Request, Response } from "express";
+import type { Request, Response, RequestHandler } from "express";
 import { z } from "zod";
 
 import { documentSchema, DocumentType } from "@models/document.model";
@@ -104,6 +104,23 @@ const createDocumentUploadController = ({
       await documentService.getDownloadUrl({ identity, organizationId, id }),
     );
   };
-  return { capabilities, reserve, list, complete, download };
+  const remove = async (request: Request, response: Response) => {
+    const result = await documentService.remove(context({ request, response }));
+    response.json(result);
+  };
+  const activeWrite: RequestHandler = async (request, response, next) => {
+    if (["POST", "PUT", "PATCH"].includes(request.method))
+      await documentService.assertActive(context({ request, response }));
+    next();
+  };
+  return {
+    capabilities,
+    reserve,
+    list,
+    complete,
+    download,
+    remove,
+    activeWrite,
+  };
 };
 export default createDocumentUploadController;

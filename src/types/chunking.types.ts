@@ -1,6 +1,8 @@
 import type { Logger } from "winston";
 import type { EntityManager } from "typeorm";
 
+import type { DatabaseSession } from "@connection/database";
+import type { MetadataJob } from "@src/types/policy-metadata.types";
 import type createPolicyChunkRequestService from "@services/documentService/policyChunkRequest.service";
 import type { ProcessingRepository } from "@src/types/job.types";
 import type { EmbeddingJob } from "@src/types/policy-embedding.types";
@@ -166,6 +168,7 @@ export interface ChunkProcessInput {
   maxAttempts: number;
 }
 export interface ChunkJobProducer extends JobProducer {
+  enqueuePolicyMetadata: (payload: MetadataJob) => Promise<void>;
   ready: NonNullable<JobProducer["ready"]>;
   inspect: NonNullable<JobProducer["inspect"]>;
   enqueueAssessment: NonNullable<JobProducer["enqueueAssessment"]>;
@@ -177,7 +180,7 @@ export interface ChunkJobProducer extends JobProducer {
 }
 export interface ChunkMutation<T> {
   payload: Pick<ProcessPolicyDocumentJob, "tenantId">;
-  run: (manager: EntityManager) => Promise<T>;
+  run: (manager: EntityManager, db: DatabaseSession) => Promise<T>;
 }
 
 export interface ChunkRequestDependencies {

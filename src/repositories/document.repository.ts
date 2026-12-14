@@ -3,6 +3,14 @@ import { createHash } from "node:crypto";
 import { In, IsNull, MoreThan } from "typeorm";
 import { v4 as uuid, v5 as policyId } from "uuid";
 
+import { PolicyChunkRunEntity } from "@src/entities/policyChunkRun.entity";
+import { PolicyEmbeddingRunEntity } from "@src/entities/policyEmbeddingRun.entity";
+import { DocumentRemovalEntity } from "@src/entities/documentRemoval.entity";
+import { PolicyMetadataEntity } from "@src/entities/policyMetadata.entity";
+import { ProcessingStatus } from "@constants/job.constants";
+import { ChunkRunStatus } from "@constants/chunking.constants";
+import { EmbeddingStatus } from "@constants/policy-embedding.constants";
+import { MetadataStatus } from "@constants/policy-metadata.constants";
 import { DOCUMENT_ERRORS } from "@constants/upload-document.constants";
 import { DocumentStatus, DocumentType } from "@models/document.model";
 import type {
@@ -34,6 +42,8 @@ import { throwError } from "@utils/throw-error";
 
 const {
   DOCUMENT_NOT_FOUND,
+  POLICY_REMOVED,
+  POLICY_DELETE_BLOCKED,
   APPLICATION_NOT_FOUND,
   REQUEST_KEY_CONFLICT,
   POLICY_VERSION_EXISTS,
@@ -102,16 +112,26 @@ const createDocumentRepository = (database: AppDatabase) => {
             throwError(404, code, message);
           }
         }
-        const rows = await manager.getRepository(DocumentEntity).find({
-          where: {
-            organizationId,
-            type,
-            ...(applicationId ? { applicationId } : {}),
-            ...(after ? { id: MoreThan(after) } : {}),
-          },
-          order: { id: "ASC" },
-          take: 51,
-        });
+        const rows = await manager
+          .getRepository(DocumentEntity)
+          .createQueryBuilder("document")
+          .setFindOptions({
+            where: {
+              organizationId,
+              type,
+              ...(applicationId ? { applicationId } : {}),
+              ...(after ? { id: MoreThan(after) } : {}),
+            },
+            order: { id: "ASC" },
+            take: 51,
+          })
+          .leftJoin(
+            DocumentRemovalEntity,
+            "removal",
+            "removal.organizationId=document.organizationId AND removal.documentId=document.id",
+          )
+          .andWhere("removal.documentId IS NULL")
+          .getMany();
         const page = rows.slice(0, 50);
         const processing = page.length
           ? await manager.getRepository(ProcessingEntity).findBy({
@@ -122,12 +142,48 @@ const createDocumentRepository = (database: AppDatabase) => {
         const statuses = new Map(
           processing.map((row) => [row.documentId, row.status]),
         );
-        const documents = page.map((document) =>
-          mapDocumentEntity({
+        const metadata = page.length
+          ? await manager.getRepository(PolicyMetadataEntity).findBy({
+              organizationId,
+              documentId: In(page.map((document) => document.id)),
+            })
+          : [];
+        const versions = page.length
+          ? await manager.getRepository(PolicyVersionEntity).findBy({
+              organizationId,
+              id: In(page.map((document) => document.id)),
+            })
+          : [];
+        const documents = page.map((document) => {
+          const mapped = mapDocumentEntity({
             document,
             processingStatus: statuses.get(document.id),
-          }),
-        );
+          });
+          const record = metadata.find(
+            (record) => record.documentId === document.id,
+          );
+          mapped.policyStatus =
+            versions.find((version) => version.id === document.id)?.status ??
+            null;
+          if (!document.uploadFirst) return mapped;
+          return {
+            ...mapped,
+            metadataStatus: record?.status ?? "PENDING",
+            title: record?.values?.title ?? document.fileName,
+            policyKey:
+              record?.status === MetadataStatus.READY
+                ? (record.values?.policyReference ?? null)
+                : null,
+            policyVersion:
+              record?.status === MetadataStatus.READY
+                ? (record.values?.version ?? null)
+                : null,
+            productCode:
+              record?.status === MetadataStatus.READY
+                ? (record.values?.loanProduct ?? null)
+                : null,
+          };
+        });
         return {
           documents,
           nextCursor: rows.length > 50 ? documents.at(-1)!.id : null,
@@ -154,7 +210,15 @@ const createDocumentRepository = (database: AppDatabase) => {
         const manager = requireEntityManager(db);
         const documents = manager.getRepository(DocumentEntity);
         const hash = createHash("sha256")
-          .update(JSON.stringify(input))
+          .update(
+            JSON.stringify(
+              Object.fromEntries(
+                Object.entries(input).filter(
+                  ([name]) => name !== "uploadFirst",
+                ),
+              ),
+            ),
+          )
           .digest("hex");
         const replay = await documents.findOneBy({
           organizationId,
@@ -263,6 +327,7 @@ const createDocumentRepository = (database: AppDatabase) => {
           byteSize: input.byteSize,
           sha256: input.sha256,
           objectKey,
+          uploadFirst: input.type === DocumentType.POLICY && input.uploadFirst,
           storageNamespace: namespace,
           createdBy: identity.subject,
           requestKey: key,
@@ -366,6 +431,117 @@ const createDocumentRepository = (database: AppDatabase) => {
     });
     return result;
   };
-  return { access, list, reserve, find, complete };
+  const assertActive = async ({
+    identity,
+    organizationId,
+    id,
+  }: DocumentSelection) => {
+    await tenants.authorized({
+      identity,
+      organizationId,
+      allowed: readRoles,
+      run: async (db) => {
+        const removed = await requireEntityManager(db)
+          .getRepository(DocumentRemovalEntity)
+          .existsBy({ organizationId, documentId: id });
+        if (removed) {
+          const { code, message } = POLICY_REMOVED;
+          throwError(410, code, message);
+        }
+      },
+    });
+  };
+  const remove = async ({
+    identity,
+    organizationId,
+    id,
+  }: DocumentSelection) => {
+    const result = await tenants.authorized({
+      identity,
+      organizationId,
+      allowed: ["owner", "admin"],
+      run: async (db, actor) => {
+        const manager = requireEntityManager(db);
+        const document = await manager.getRepository(DocumentEntity).findOne({
+          where: { organizationId, id, type: DocumentType.POLICY },
+          lock: { mode: "pessimistic_write" },
+        });
+        if (!document) {
+          const { code, message } = DOCUMENT_NOT_FOUND;
+          throwError(404, code, message);
+        }
+        const removals = manager.getRepository(DocumentRemovalEntity);
+        if (await removals.existsBy({ organizationId, documentId: id }))
+          return { deleted: true };
+        const version = await manager
+          .getRepository(PolicyVersionEntity)
+          .findOne({
+            where: { organizationId, id },
+            lock: { mode: "pessimistic_write" },
+          });
+        const processing = await manager
+          .getRepository(ProcessingEntity)
+          .findOne({
+            where: { organizationId, documentId: id },
+            lock: { mode: "pessimistic_write" },
+          });
+        const metadata = await manager
+          .getRepository(PolicyMetadataEntity)
+          .findOne({
+            where: { organizationId, documentId: id },
+            lock: { mode: "pessimistic_write" },
+          });
+        const chunksActive = await manager
+          .getRepository(PolicyChunkRunEntity)
+          .existsBy({
+            organizationId,
+            documentId: id,
+            status: In([ChunkRunStatus.PENDING, ChunkRunStatus.CHUNKING]),
+          });
+        const runs = await manager
+          .getRepository(PolicyChunkRunEntity)
+          .findBy({ organizationId, documentId: id });
+        const embeddingsActive =
+          runs.length > 0 &&
+          (await manager.getRepository(PolicyEmbeddingRunEntity).existsBy({
+            organizationId,
+            chunkRunId: In(runs.map((run) => run.id)),
+            status: In([EmbeddingStatus.PENDING, EmbeddingStatus.EMBEDDING]),
+          }));
+        if (
+          version?.status === "approved" ||
+          (processing &&
+            ![
+              ProcessingStatus.FAILED,
+              ProcessingStatus.REVIEW_REQUIRED,
+              ProcessingStatus.PARSED,
+              ProcessingStatus.CHUNKED,
+              ProcessingStatus.PROCESSED,
+            ].includes(processing.status)) ||
+          metadata?.status === MetadataStatus.PROCESSING ||
+          chunksActive ||
+          embeddingsActive
+        ) {
+          const { code, message } = POLICY_DELETE_BLOCKED;
+          throwError(409, code, message);
+        }
+        await removals.insert({
+          organizationId,
+          documentId: id,
+          removedBy: actor.subject,
+        });
+        await recordAuditEvent({
+          db,
+          actor,
+          action: "policy.removed",
+          resourceId: id,
+          details: { originalRetained: true, operatorVerified: false },
+        });
+        return { deleted: true };
+      },
+    });
+    return result;
+  };
+  return { access, list, reserve, find, complete, remove, assertActive };
 };
 export default createDocumentRepository;

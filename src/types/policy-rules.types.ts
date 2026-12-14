@@ -36,6 +36,7 @@ export interface RuleEvaluationInput extends AssessmentSelectionInput {
   ruleSetId?: string;
 }
 export interface PolicyRulesDependencies {
+  allowSelfPolicyApproval?: boolean;
   database: AppDatabase;
 }
 export interface EvaluateRulesInput {

@@ -45,18 +45,36 @@ export const documentSchema = z.discriminatedUnion("type", [
   z
     .object({
       ...common,
+      title: common.title.optional(),
       type: z.literal(DocumentType.POLICY),
       documentType: z.literal(DocumentType.POLICY),
       mediaType: z.literal(DocumentMimeType.PDF),
-      policyKey: z.string().trim().min(1).max(100),
-      policyVersion: z.string().trim().min(1).max(100),
-      productCode: z.string().trim().min(1).max(100),
+      policyKey: z.string().trim().min(1).max(100).optional(),
+      policyVersion: z.string().trim().min(1).max(100).optional(),
+      productCode: z.string().trim().min(1).max(100).optional(),
     })
     .strict()
     .refine(
       (input) => input.fileName.toLowerCase().endsWith(".pdf"),
       "Policy files must use the PDF extension",
-    ),
+    )
+    .refine((input) => {
+      const count = [
+        input.title,
+        input.policyKey,
+        input.policyVersion,
+        input.productCode,
+      ].filter(Boolean).length;
+      return count === 0 || count === 4;
+    }, "Provide either only file metadata or all legacy business metadata")
+    .transform((input) => ({
+      ...input,
+      uploadFirst: !input.policyKey,
+      title: input.title ?? input.fileName,
+      policyKey: input.policyKey ?? `upload-${input.sha256}`,
+      policyVersion: input.policyVersion ?? "pending",
+      productCode: input.productCode ?? "unconfigured",
+    })),
   z
     .object({
       ...common,
@@ -85,6 +103,9 @@ export const documentSchema = z.discriminatedUnion("type", [
 ]);
 export type NewDocument = z.infer<typeof documentSchema>;
 export interface DocumentRecord {
+  uploadFirst?: boolean;
+  metadataStatus?: string | null;
+  policyStatus?: string | null;
   organizationId: string;
   id: string;
   type: DocumentType;
@@ -112,6 +133,9 @@ export const publicDocument = (row: DocumentRecord) => ({
   applicationId: row.applicationId,
   documentType: row.documentType,
   title: row.title,
+  uploadFirst: row.uploadFirst ?? false,
+  metadataStatus: row.metadataStatus ?? null,
+  policyStatus: row.policyStatus ?? null,
   policyKey: row.policyKey,
   policyVersion: row.policyVersion,
   productCode: row.productCode,
