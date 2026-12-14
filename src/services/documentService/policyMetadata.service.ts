@@ -1,3 +1,4 @@
+import { DOCUMENT_ERRORS } from "@constants/upload-document.constants";
 import { MAX_NORMALIZED_BYTES } from "@constants/extraction.constants";
 import createMetadataRepository from "@repositories/policyMetadata.repository";
 import createMetadataProvider from "@services/documentService/policyMetadataProvider.service";
@@ -106,6 +107,10 @@ const createPolicyMetadataService = ({
       background: true,
     };
     const source = await repository.source(input);
+    if (source.removed) {
+      const { code, message } = DOCUMENT_ERRORS.POLICY_REMOVED;
+      throwError(410, code, message);
+    }
     if (
       !source.document.uploadFirst ||
       source.processing?.policyId !== payload.policyId ||

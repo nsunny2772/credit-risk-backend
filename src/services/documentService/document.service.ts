@@ -11,7 +11,6 @@ import {
 import type { DocumentServiceDependencies } from "@src/types/document.types";
 import { throwError } from "@utils/throw-error";
 import { verifyDocumentObject } from "@utils/verify-document-object";
-
 import {
   MAX_NORMALIZED_BYTES,
   EXTRACTION_ERRORS,
@@ -130,8 +129,17 @@ const createDocumentService = ({
     return { ...download, sha256: part.sha256, byteSize: part.bytes };
   };
 
+  const remove = async (input: DocumentSelection) => {
+    const result = await repository.remove(input);
+    return result;
+  };
+  const assertActive = async (input: DocumentSelection) => {
+    await repository.assertActive(input);
+  };
   return {
     getUploadCapabilities,
+    remove,
+    assertActive,
     listDocuments,
     getDownloadUrl,
     inspect,

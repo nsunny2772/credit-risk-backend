@@ -105,6 +105,7 @@ export type NewDocument = z.infer<typeof documentSchema>;
 export interface DocumentRecord {
   uploadFirst?: boolean;
   metadataStatus?: string | null;
+  policyStatus?: string | null;
   organizationId: string;
   id: string;
   type: DocumentType;
@@ -134,6 +135,7 @@ export const publicDocument = (row: DocumentRecord) => ({
   title: row.title,
   uploadFirst: row.uploadFirst ?? false,
   metadataStatus: row.metadataStatus ?? null,
+  policyStatus: row.policyStatus ?? null,
   policyKey: row.policyKey,
   policyVersion: row.policyVersion,
   productCode: row.productCode,

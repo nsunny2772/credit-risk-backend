@@ -7,6 +7,8 @@ import { RuleSetStatus as Status } from "@constants/policy-rules.constants";
 import { ruleSetSchema } from "@models/policy-rules.model";
 import { PolicyRuleSetEntity } from "@src/entities/policyRuleSet.entity";
 import { PolicyRuleEvaluationEntity } from "@src/entities/policyRuleEvaluation.entity";
+import { DOCUMENT_ERRORS } from "@constants/upload-document.constants";
+import { DocumentRemovalEntity } from "@src/entities/documentRemoval.entity";
 import { PolicyVersionEntity } from "@src/entities/policyVersion.entity";
 import { PolicyDocumentChunkEntity } from "@src/entities/policyDocumentChunk.entity";
 import { PolicyChunkRunEntity } from "@src/entities/policyChunkRun.entity";
@@ -386,6 +388,15 @@ const createPolicyRulesRepository = ({
       allowed: ["owner", "admin", "reviewer"],
       run: async (db, actor) => {
         const manager = requireEntityManager(db);
+        if (
+          await manager
+            .getRepository(DocumentRemovalEntity)
+            .existsBy({ organizationId, documentId: policyVersionId })
+        ) {
+          const { POLICY_REMOVED } = DOCUMENT_ERRORS;
+          const { code, message } = POLICY_REMOVED;
+          throwError(410, code, message);
+        }
         const repository = manager.getRepository(PolicyVersionEntity);
         const policy = await repository.findOne({
           where: { organizationId, id: policyVersionId },

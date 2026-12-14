@@ -4,6 +4,7 @@ import { Not, IsNull, MoreThan } from "typeorm";
 import { v5 as uuid } from "uuid";
 
 import { recordAuditEvent } from "@repositories/audit.repository";
+import { DocumentRemovalEntity } from "@src/entities/documentRemoval.entity";
 import { DocumentEntity } from "@src/entities/document.entity";
 import { PolicyMetadataEntity } from "@src/entities/policyMetadata.entity";
 import { PolicyChunkAcceptanceEntity } from "@src/entities/policyChunkAcceptance.entity";
@@ -81,6 +82,13 @@ const createPolicyChunkRepository = ({
     const result = await mutate({
       payload,
       run: async (manager) => {
+        if (
+          await manager.getRepository(DocumentRemovalEntity).existsBy({
+            organizationId: payload.tenantId,
+            documentId: payload.documentId,
+          })
+        )
+          return null;
         const processing = await manager
           .getRepository(ProcessingEntity)
           .findOne({
@@ -156,6 +164,16 @@ const createPolicyChunkRepository = ({
           lock: { mode: "pessimistic_write" },
         });
         if (!run) {
+          const { code, message } = INELIGIBLE;
+          throwError(422, code, message);
+        }
+        const removed = await manager
+          .getRepository(DocumentRemovalEntity)
+          .existsBy({
+            organizationId: payload.tenantId,
+            documentId: payload.documentId,
+          });
+        if (removed) {
           const { code, message } = INELIGIBLE;
           throwError(422, code, message);
         }

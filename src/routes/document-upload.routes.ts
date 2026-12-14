@@ -59,6 +59,8 @@ export const createDocumentUploadRoutes = ({
   router.get("/capabilities", controller.capabilities);
   router.get("/", controller.list);
   router.post("/", controller.reserve);
+  router.use("/:documentId", controller.activeWrite);
+  router.delete("/:documentId", controller.remove);
   router.post("/:documentId/complete", costLimit, controller.complete);
   router.get("/:documentId/download", controller.download);
   const chunks = createPolicyChunkRepository({ database });

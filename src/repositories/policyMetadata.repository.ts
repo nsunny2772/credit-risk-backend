@@ -1,6 +1,7 @@
 import { v5 as uuid, v4 as randomId } from "uuid";
 import { IsNull, Not } from "typeorm";
 
+import { DocumentRemovalEntity } from "@src/entities/documentRemoval.entity";
 import { PolicyMetadataEntity } from "@src/entities/policyMetadata.entity";
 import { DocumentEntity } from "@src/entities/document.entity";
 import { PolicyExtractionEntity } from "@src/entities/policyExtraction.entity";
@@ -95,7 +96,13 @@ const createMetadataRepository = ({
             organizationId: input.organizationId,
             id: extraction.policyVersionId,
           });
-        return { document, extraction, metadata, processing, policy };
+        const removed = await manager
+          .getRepository(DocumentRemovalEntity)
+          .existsBy({
+            organizationId: input.organizationId,
+            documentId: input.id,
+          });
+        return { document, extraction, metadata, processing, policy, removed };
       },
     });
     return result;
@@ -129,6 +136,13 @@ const createMetadataRepository = ({
           where: { organizationId: input.organizationId, id },
           lock: { mode: "pessimistic_write" },
         });
+        const removed = await manager
+          .getRepository(DocumentRemovalEntity)
+          .existsBy({
+            organizationId: input.organizationId,
+            documentId: input.id,
+          });
+        if (removed) return null;
         if (
           !record ||
           record.sourceSha256 !== upstream.document.sha256 ||
