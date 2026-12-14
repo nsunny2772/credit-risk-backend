@@ -288,3 +288,9 @@ The SSM execution timeout is 900 seconds. GitHub polls for up to 20 minutes, tol
 AWS prerequisites are not applied by this change: the instance must be an Online SSM managed node with an up-to-date IPv6-capable agent and `UseDualStackEndpoint=true`; its role needs SSM core permissions plus existing ECR pull access. The GitHub role needs `ssm:SendCommand` restricted to `arn:aws:ec2:us-east-1:143853719652:instance/INSTANCE_ID` and `arn:aws:ssm:us-east-1::document/AWS-RunShellScript`, plus `ssm:GetCommandInvocation` (Resource `*`) to poll the result. No IAM PassRole or extra AWS resources are needed for this Run Command. Verify main-branch OIDC trust matches the repository's current name, `nsunny2772/credit-risk-backend`. No GitHub environment is added. Both host SSM and ECR dual-stack outbound HTTPS/DNS connectivity must work; public inbound API/SSH ports are not required.
 
 The previous formatting error and asynchronous queue-test race were fixed in commit `587422e`; both feature CI runs and merged-dev CI passed. This new inline workflow still requires its own validation and an explicitly approved live deployment before any end-to-end AWS success claim.
+
+## Local logs
+
+In development, the API writes JSON logs to `logs/api.log` and the background worker writes to `logs/worker.log`, alongside console output. Files rotate at 10 MB, retaining three files per process type. The directory is created automatically and ignored by Git. Existing redaction applies to both outputs. Restart running development processes to load this change.
+
+Production and test environments use console output only; production Docker log rotation is unchanged. `LOG_LEVEL=silent` disables logging. No additional credentials or packages are required.
