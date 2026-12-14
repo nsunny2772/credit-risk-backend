@@ -106,6 +106,12 @@ export interface DocumentRecord {
   uploadFirst?: boolean;
   metadataStatus?: string | null;
   policyStatus?: string | null;
+  effectiveFrom?: string | null;
+  effectiveTo?: string | null;
+  approvedAt?: string | null;
+  lifecycleStatus?: string;
+  indexingStatus?: string;
+  productCodes?: string[];
   organizationId: string;
   id: string;
   type: DocumentType;
@@ -136,9 +142,15 @@ export const publicDocument = (row: DocumentRecord) => ({
   uploadFirst: row.uploadFirst ?? false,
   metadataStatus: row.metadataStatus ?? null,
   policyStatus: row.policyStatus ?? null,
+  effectiveFrom: row.effectiveFrom ?? null,
+  effectiveTo: row.effectiveTo ?? null,
+  approvedAt: row.approvedAt ?? null,
+  lifecycleStatus: row.lifecycleStatus ?? null,
+  indexingStatus: row.indexingStatus ?? "not_started",
   policyKey: row.policyKey,
   policyVersion: row.policyVersion,
   productCode: row.productCode,
+  productCodes: row.productCodes ?? [],
   fileName: row.fileName,
   mediaType: row.mediaType,
   byteSize: row.byteSize,

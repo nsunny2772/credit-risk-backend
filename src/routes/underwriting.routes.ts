@@ -108,6 +108,10 @@ export const createUnderwritingRoutes = ({
       allowSelfPolicyApproval: config.allowSelfPolicyApproval,
     }),
   );
+  router.get(
+    "/organizations/:organizationId/policy-versions/:policyVersionId",
+    rules.policyDetails,
+  );
   router.post(
     "/organizations/:organizationId/policy-versions/:policyVersionId/transition",
     rules.transitionPolicy,

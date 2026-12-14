@@ -206,7 +206,8 @@ const createPolicyMetadataService = ({
     const record = source.metadata;
     if (
       !record?.extracted ||
-      record.status !== MetadataStatus.REVIEW_REQUIRED ||
+      (record.status !== MetadataStatus.REVIEW_REQUIRED &&
+        source.policy.status !== "correction_requested") ||
       record.revision !== input.revision
     ) {
       const { code, message } = CONFLICT;
@@ -222,6 +223,7 @@ const createPolicyMetadataService = ({
     for (const field of METADATA_FIELDS) {
       if (Object.hasOwn(input.corrections, field)) {
         if (
+          source.policy.status !== "correction_requested" &&
           !result[field].issues.length &&
           !(
             record.issues.includes("DUPLICATE_POLICY_VERSION") &&

@@ -133,6 +133,16 @@ describe("generic S3 presigning with an explicit SDK transport double", () => {
         download.searchParams.get("response-content-disposition")!,
         /^attachment/,
       );
+      const inline = await store.createPresignedDownloadUrl({
+        key,
+        fileName: "original.pdf",
+        disposition: "inline",
+      });
+      assert.match(
+        new URL(inline.url).searchParams.get("response-content-disposition") ??
+          "",
+        /^inline;/,
+      );
       const bytes = await store.readObject({ key, maxBytes: 42 });
       assert.equal(bytes.length, 42);
       await store.deleteObject(key);

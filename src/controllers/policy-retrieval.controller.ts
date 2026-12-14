@@ -16,9 +16,9 @@ const createPolicyRetrievalController = ({
     const input = z
       .object({
         query: z.string().trim().min(1).max(2000),
-        policyVersionId: z.uuid(),
+        policyVersionId: z.uuid().optional(),
         productCode: z.string().trim().min(1).max(100),
-        assessmentDate: z.iso.date(),
+        assessmentDate: z.iso.date().optional(),
         topK: z
           .number()
           .int()

@@ -11,6 +11,11 @@ import { ProcessingStatus } from "@constants/job.constants";
 import { ChunkRunStatus } from "@constants/chunking.constants";
 import { EmbeddingStatus } from "@constants/policy-embedding.constants";
 import { MetadataStatus } from "@constants/policy-metadata.constants";
+import {
+  businessDate,
+  policyDisplayStatus,
+  versionProducts,
+} from "@utils/policy-applicability";
 import { DOCUMENT_ERRORS } from "@constants/upload-document.constants";
 import { DocumentStatus, DocumentType } from "@models/document.model";
 import type {
@@ -151,8 +156,25 @@ const createDocumentRepository = (database: AppDatabase) => {
         const versions = page.length
           ? await manager.getRepository(PolicyVersionEntity).findBy({
               organizationId,
-              id: In(page.map((document) => document.id)),
             })
+          : [];
+        const indexes = page.length
+          ? await manager
+              .getRepository(PolicyEmbeddingRunEntity)
+              .createQueryBuilder("embedding")
+              .innerJoin(
+                PolicyChunkRunEntity,
+                "run",
+                "run.organization_id=embedding.organization_id AND run.id=embedding.chunk_run_id",
+              )
+              .select("run.document_id", "documentId")
+              .addSelect("embedding.status", "status")
+              .where(
+                "embedding.organization_id=:organizationId AND run.document_id IN (:...ids)",
+                { organizationId, ids: page.map((document) => document.id) },
+              )
+              .orderBy("embedding.created_at", "DESC")
+              .getRawMany<{ documentId: string; status: string }>()
           : [];
         const documents = page.map((document) => {
           const mapped = mapDocumentEntity({
@@ -162,9 +184,31 @@ const createDocumentRepository = (database: AppDatabase) => {
           const record = metadata.find(
             (record) => record.documentId === document.id,
           );
-          mapped.policyStatus =
-            versions.find((version) => version.id === document.id)?.status ??
-            null;
+          const version = versions.find(
+            (version) => version.id === document.id,
+          );
+          mapped.policyStatus = version?.status ?? null;
+          mapped.productCodes = version ? versionProducts(version) : [];
+          mapped.effectiveFrom =
+            version?.effectiveFrom ?? record?.values?.effectiveFrom ?? null;
+          mapped.effectiveTo =
+            version?.effectiveTo ?? record?.values?.effectiveUntil ?? null;
+          mapped.approvedAt = version?.approvedAt?.toISOString() ?? null;
+          mapped.indexingStatus =
+            indexes.find((index) => index.documentId === document.id)?.status ??
+            "not_started";
+          mapped.lifecycleStatus = version
+            ? policyDisplayStatus({
+                policy: version,
+                versions,
+                date: businessDate(),
+                metadataStatus: record?.status,
+                processingStatus:
+                  mapped.indexingStatus === "FAILED"
+                    ? "FAILED"
+                    : statuses.get(document.id),
+              })
+            : "processing";
           if (!document.uploadFirst) return mapped;
           return {
             ...mapped,

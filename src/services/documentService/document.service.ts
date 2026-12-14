@@ -1,3 +1,4 @@
+import type { DocumentDownloadSelection } from "@src/types/document.types";
 import { DOCUMENT_ERRORS } from "@constants/upload-document.constants";
 import {
   publicDocument,
@@ -46,17 +47,26 @@ const createDocumentService = ({
     return { attachments, nextCursor };
   };
 
-  const getDownloadUrl = async (input: DocumentSelection) => {
+  const getDownloadUrl = async (input: DocumentDownloadSelection) => {
     const document = await repository.find(input);
     if (document.status !== DocumentStatus.STORED) {
       const { code, message } = DOCUMENT_NOT_STORED;
       throwError(409, code, message);
     }
     await verifyDocumentObject({ document, storage });
-    return storage.createPresignedDownloadUrl({
+    if (input.inline && document.mediaType !== DocumentMimeType.PDF) {
+      throwError(
+        400,
+        "INVALID_DOCUMENT_VIEW",
+        "Only verified PDF documents can be viewed inline",
+      );
+    }
+    const result = await storage.createPresignedDownloadUrl({
       key: document.objectKey,
       fileName: document.fileName,
+      ...(input.inline ? { disposition: "inline" as const } : {}),
     });
+    return result;
   };
 
   const inspect = async (input: InspectExtractionInput) => {

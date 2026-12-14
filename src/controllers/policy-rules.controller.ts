@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import { z } from "zod";
 
+import { PolicyAction } from "@constants/policy-governance.constants";
 import { ruleSetSchema } from "@models/policy-rules.model";
 import type { PolicyRulesService } from "@src/types/policy-rules.types";
 import { throwError } from "@utils/throw-error";
@@ -97,12 +98,20 @@ const createPolicyRulesController = (service: PolicyRulesService) => {
         z
           .object({
             action: z.literal("approve"),
+            expectedMetadataRevision: z.number().int().min(0).optional(),
             effectiveFrom: z.iso.date(),
             effectiveTo: z.iso.date().nullable().optional(),
             reason,
           })
           .strict(),
         z.object({ action: z.literal("retire"), reason }).strict(),
+        z.object({ action: z.literal(PolicyAction.REJECT), reason }).strict(),
+        z
+          .object({
+            action: z.literal(PolicyAction.REQUEST_CORRECTION),
+            reason,
+          })
+          .strict(),
       ])
       .safeParse(request.body);
     const id = z.uuid().safeParse(request.params.policyVersionId);
@@ -114,12 +123,29 @@ const createPolicyRulesController = (service: PolicyRulesService) => {
       );
     const result = await service.transitionPolicy({
       ...input.data,
+      requestKey: z.uuid().optional().parse(request.header("Idempotency-Key")),
       policyVersionId: id.data,
       identity: response.locals.identity,
       organizationId: String(request.params.organizationId),
     });
     response.set("Cache-Control", "private, no-store").json(result);
   };
-  return { create, list, transition, evaluate, evaluations, transitionPolicy };
+  const policyDetails = async (request: Request, response: Response) => {
+    const result = await service.policyDetails({
+      identity: response.locals.identity,
+      organizationId: String(request.params.organizationId),
+      policyVersionId: z.uuid().parse(request.params.policyVersionId),
+    });
+    response.set("Cache-Control", "private, no-store").json(result);
+  };
+  return {
+    create,
+    list,
+    transition,
+    evaluate,
+    evaluations,
+    transitionPolicy,
+    policyDetails,
+  };
 };
 export default createPolicyRulesController;

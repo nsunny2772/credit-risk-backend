@@ -7,6 +7,7 @@ import { UnderwritingAssessmentStatus as Status } from "@constants/underwriting-
 import { UnderwritingAssessmentEntity } from "@src/entities/underwritingAssessment.entity";
 import { FinancialMetricRunEntity } from "@src/entities/financialMetricRun.entity";
 import { ApplicationEntity } from "@src/entities/application.entity";
+import { policyApplicable, versionProducts } from "@utils/policy-applicability";
 import { PolicyVersionEntity } from "@src/entities/policyVersion.entity";
 import createTenantService from "@services/tenant.service";
 import { recordAuditEvent } from "@repositories/audit.repository";
@@ -92,10 +93,22 @@ const createUnderwritingAssessmentRepository = ({
             id: policyVersionId,
             status: "approved",
           });
+        const policyVersions = policy
+          ? await manager.getRepository(PolicyVersionEntity).findBy({
+              organizationId,
+              policyKey: policy.policyKey,
+            })
+          : [];
         if (
           !application ||
           !policy ||
-          policy.productCode !== application.productCode ||
+          !policyApplicable({
+            policy,
+            versions: policyVersions,
+            date: assessmentDate,
+            productCode: application.productCode,
+          }) ||
+          !versionProducts(policy).includes(application.productCode) ||
           !policy.effectiveFrom ||
           policy.effectiveFrom > assessmentDate ||
           (policy.effectiveTo && policy.effectiveTo < assessmentDate)
