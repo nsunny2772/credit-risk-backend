@@ -18,7 +18,7 @@ export const registerSecurity = (app: Express, config: Config) => {
   );
   app.use(
     cors({
-      origin: [config.corsOrigin],
+      origin: [config.allowedOrigin],
       methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
       allowedHeaders: ["Content-Type", "Authorization", "Idempotency-Key"],
       exposedHeaders: ["X-Request-Id"],

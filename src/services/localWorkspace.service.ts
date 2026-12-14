@@ -41,7 +41,7 @@ const createLocalWorkspaceService = ({
       !localSocket ||
       !["127.0.0.1", "localhost"].includes(request.hostname) ||
       (origin &&
-        origin !== config.corsOrigin &&
+        origin !== config.allowedOrigin &&
         origin !== `http://127.0.0.1:${config.port}`) ||
       (!origin && site && site !== "same-origin" && site !== "none")
     ) {

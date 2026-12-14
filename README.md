@@ -216,7 +216,7 @@ Grant `bedrock:InvokeModel` on `arn:aws:bedrock:us-east-1::foundation-model/amaz
 
 ## Local workspace access
 
-For the desktop app, enable `LOCAL_WORKSPACE_ENABLED=true` with `HOST=127.0.0.1`, `TRUST_PROXY_HOPS=0` and a loopback `CORS_ORIGIN`. Production or non-loopback configurations fail startup when enabled. The mode is disabled by default; other deployments retain JWT verification.
+For the desktop app, enable `LOCAL_WORKSPACE_ENABLED=true` with `HOST=127.0.0.1`, `TRUST_PROXY_HOPS=0` and a loopback `ALLOWED_ORIGIN`. Production or non-loopback configurations fail startup when enabled. The mode is disabled by default; other deployments retain JWT verification.
 
 GET `/api/underwriting/workspace` resolves or creates one workspace on first use. Local requests use an explicitly unverified operator label. Socket, Host and Origin checks limit access to the configured local frontend, and organization paths are restricted to the resolved workspace. Organization selection/registration endpoints are unavailable in this mode. Database role, RLS and independent-review checks remain. This mode cannot establish independent reviewer identity. No requests, tests or database changes have been run to exercise this flow.
 
