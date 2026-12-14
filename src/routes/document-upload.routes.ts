@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
 
+import createPolicyMetadataService from "@services/documentService/policyMetadata.service";
+import createMetadataController from "@controllers/policy-metadata.controller";
 import createCostLimit from "@middlewares/cost-limit";
 import createBorrowerExtractionController from "@controllers/borrower-extraction.controller";
 import createBorrowerExtractionRepository from "@repositories/borrowerExtraction.repository";
@@ -89,6 +91,12 @@ export const createDocumentUploadRoutes = ({
     borrowerController.request,
   );
   router.get("/:documentId/borrower-extraction", borrowerController.inspect);
+  const metadata = createMetadataController(
+    createPolicyMetadataService({ config, database, storage, producer }),
+  );
+  router.get("/:documentId/metadata", metadata.inspect);
+  router.post("/:documentId/metadata/retry", costLimit, metadata.retry);
+  router.post("/:documentId/metadata/review", metadata.review);
   router.post("/:documentId/chunks/accept", embeddingController.accept);
   router.post(
     "/:documentId/embeddings",

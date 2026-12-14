@@ -3,6 +3,12 @@ import { createHash } from "node:crypto";
 import { Not, IsNull, MoreThan } from "typeorm";
 import { v5 as uuid } from "uuid";
 
+import { recordAuditEvent } from "@repositories/audit.repository";
+import { DocumentEntity } from "@src/entities/document.entity";
+import { PolicyMetadataEntity } from "@src/entities/policyMetadata.entity";
+import { PolicyChunkAcceptanceEntity } from "@src/entities/policyChunkAcceptance.entity";
+import { MetadataStatus } from "@constants/policy-metadata.constants";
+import type { MetadataChunkEligibilityInput } from "@src/types/policy-metadata.types";
 import {
   CHUNK_ERRORS,
   ChunkRunStatus,
@@ -39,11 +45,37 @@ const createPolicyChunkRepository = ({
       identity: { subject: "background-worker" },
       organizationId: payload.tenantId,
       run: async (db) => {
-        const value = await run(requireEntityManager(db));
+        const value = await run(requireEntityManager(db), db);
         return value;
       },
     });
     return result;
+  };
+  const usableExtraction = async ({
+    manager,
+    extraction,
+  }: MetadataChunkEligibilityInput) => {
+    if (!extraction) return false;
+    const document = await manager.getRepository(DocumentEntity).findOneBy({
+      organizationId: extraction.organizationId,
+      id: extraction.documentId,
+    });
+    if (!document?.uploadFirst)
+      return extraction.quality?.status === ProcessingStatus.PARSED;
+    const metadata = await manager
+      .getRepository(PolicyMetadataEntity)
+      .findOneBy({
+        organizationId: extraction.organizationId,
+        documentId: extraction.documentId,
+        extractionId: extraction.id,
+        policyVersionId: extraction.policyVersionId,
+        status: MetadataStatus.READY,
+      });
+    return Boolean(
+      metadata &&
+      (extraction.quality?.status === ProcessingStatus.PARSED ||
+        metadata.extractionConfirmed),
+    );
   };
   const prepare = async ({ payload, chunkingVersion }: PrepareChunksInput) => {
     const result = await mutate({
@@ -75,10 +107,7 @@ const createPolicyChunkRepository = ({
             },
             order: { requestedAt: "DESC" },
           });
-        if (
-          !extraction ||
-          extraction.quality?.status !== ProcessingStatus.PARSED
-        )
+        if (!extraction || !(await usableExtraction({ manager, extraction })))
           return null;
         const runId = uuid(
           `${extraction.id}:${chunkingVersion}`,
@@ -141,7 +170,7 @@ const createPolicyChunkRepository = ({
           });
         if (
           !extraction?.normalizedKey ||
-          extraction.quality?.status !== ProcessingStatus.PARSED ||
+          !(await usableExtraction({ manager, extraction })) ||
           extraction.pipelineVersion !== run.pipelineVersion
         ) {
           const { code, message } = INELIGIBLE;
@@ -184,7 +213,7 @@ const createPolicyChunkRepository = ({
   }: CompleteChunksInput) => {
     const result = await mutate({
       payload,
-      run: async (manager) => {
+      run: async (manager, db) => {
         const runs = manager.getRepository(PolicyChunkRunEntity);
         const run = await runs.findOne({
           where: { organizationId: payload.tenantId, id: payload.runId },
@@ -247,6 +276,36 @@ const createPolicyChunkRepository = ({
             updatedAt: new Date(),
           },
         );
+        const original = await manager.getRepository(DocumentEntity).findOneBy({
+          organizationId: payload.tenantId,
+          id: payload.documentId,
+        });
+        if (original?.uploadFirst) {
+          await manager
+            .getRepository(PolicyChunkAcceptanceEntity)
+            .createQueryBuilder()
+            .insert()
+            .values({
+              organizationId: payload.tenantId,
+              id: uuid(`accept:${run.id}`, payload.tenantId),
+              chunkRunId: run.id,
+              actorSubject: "background-worker",
+              reason:
+                "Automatic structural validation; not policy approval or rule activation",
+            })
+            .orIgnore()
+            .execute();
+          await recordAuditEvent({
+            db,
+            actor: {
+              subject: "background-worker",
+              organizationId: payload.tenantId,
+              role: "admin",
+            },
+            action: "policy_chunks.automatically_validated",
+            resourceId: run.id,
+          });
+        }
         await manager.getRepository(ProcessingEntity).update(
           {
             organizationId: payload.tenantId,

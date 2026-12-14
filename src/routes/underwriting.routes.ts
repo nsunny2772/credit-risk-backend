@@ -103,7 +103,10 @@ export const createUnderwritingRoutes = ({
     review.act,
   );
   const rules = createPolicyRulesController(
-    createPolicyRulesService({ database }),
+    createPolicyRulesService({
+      database,
+      allowSelfPolicyApproval: config.allowSelfPolicyApproval,
+    }),
   );
   router.post(
     "/organizations/:organizationId/policy-versions/:policyVersionId/transition",

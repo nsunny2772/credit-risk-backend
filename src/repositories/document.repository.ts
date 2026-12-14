@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import { In, IsNull, MoreThan } from "typeorm";
 import { v4 as uuid, v5 as policyId } from "uuid";
 
+import { PolicyMetadataEntity } from "@src/entities/policyMetadata.entity";
+import { MetadataStatus } from "@constants/policy-metadata.constants";
 import { DOCUMENT_ERRORS } from "@constants/upload-document.constants";
 import { DocumentStatus, DocumentType } from "@models/document.model";
 import type {
@@ -122,12 +124,39 @@ const createDocumentRepository = (database: AppDatabase) => {
         const statuses = new Map(
           processing.map((row) => [row.documentId, row.status]),
         );
-        const documents = page.map((document) =>
-          mapDocumentEntity({
+        const metadata = page.length
+          ? await manager.getRepository(PolicyMetadataEntity).findBy({
+              organizationId,
+              documentId: In(page.map((document) => document.id)),
+            })
+          : [];
+        const documents = page.map((document) => {
+          const mapped = mapDocumentEntity({
             document,
             processingStatus: statuses.get(document.id),
-          }),
-        );
+          });
+          const record = metadata.find(
+            (record) => record.documentId === document.id,
+          );
+          if (!document.uploadFirst) return mapped;
+          return {
+            ...mapped,
+            metadataStatus: record?.status ?? "PENDING",
+            title: record?.values?.title ?? document.fileName,
+            policyKey:
+              record?.status === MetadataStatus.READY
+                ? (record.values?.policyReference ?? null)
+                : null,
+            policyVersion:
+              record?.status === MetadataStatus.READY
+                ? (record.values?.version ?? null)
+                : null,
+            productCode:
+              record?.status === MetadataStatus.READY
+                ? (record.values?.loanProduct ?? null)
+                : null,
+          };
+        });
         return {
           documents,
           nextCursor: rows.length > 50 ? documents.at(-1)!.id : null,
@@ -154,7 +183,15 @@ const createDocumentRepository = (database: AppDatabase) => {
         const manager = requireEntityManager(db);
         const documents = manager.getRepository(DocumentEntity);
         const hash = createHash("sha256")
-          .update(JSON.stringify(input))
+          .update(
+            JSON.stringify(
+              Object.fromEntries(
+                Object.entries(input).filter(
+                  ([name]) => name !== "uploadFirst",
+                ),
+              ),
+            ),
+          )
           .digest("hex");
         const replay = await documents.findOneBy({
           organizationId,
@@ -263,6 +300,7 @@ const createDocumentRepository = (database: AppDatabase) => {
           byteSize: input.byteSize,
           sha256: input.sha256,
           objectKey,
+          uploadFirst: input.type === DocumentType.POLICY && input.uploadFirst,
           storageNamespace: namespace,
           createdBy: identity.subject,
           requestKey: key,

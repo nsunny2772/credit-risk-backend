@@ -1,5 +1,14 @@
 import { Worker, UnrecoverableError, DelayedError } from "bullmq";
 
+import createPolicyMetadataService from "@services/documentService/policyMetadata.service";
+import {
+  policyMetadataJobId,
+  policyMetadataJobSchema,
+} from "@src/jobs/policyMetadata.job";
+import { POLICY_METADATA_VERSION } from "@constants/policy-metadata.constants";
+import { DocumentEntity } from "@src/entities/document.entity";
+import createTenantService from "@services/tenant.service";
+import { requireEntityManager } from "@utils/entity-manager";
 import createUnderwritingAssessmentRepository from "@repositories/underwritingAssessment.repository";
 import createUnderwritingAssessmentWorkflow from "@services/underwritingAssessmentWorkflow.service";
 import {
@@ -21,7 +30,6 @@ import {
   policyEmbeddingJobId,
   policyEmbeddingJobSchema,
 } from "@src/jobs/policyEmbedding.job";
-
 import {
   policyChunkJobId,
   policyChunkJobSchema,
@@ -71,6 +79,13 @@ const createWorkerService = ({
     logger,
   });
   const producer = createJobProducer({ config, logger });
+  const metadata = createPolicyMetadataService({
+    config,
+    database,
+    storage,
+    producer,
+  });
+  const sessions = createTenantService(database);
   const embeddings = createPolicyEmbeddingRepository({ database });
   const embeddingProvider = createPolicyEmbeddingProvider({ config });
   const localIndexing = createLocalPolicyIndexingService({
@@ -103,6 +118,15 @@ const createWorkerService = ({
       let outcome = "failed";
       let domainStatus: string | null = null;
       try {
+        if (job.name === JobType.EXTRACT_POLICY_METADATA) {
+          const parsed = policyMetadataJobSchema.safeParse(job.data);
+          if (!parsed.success || job.id !== policyMetadataJobId(parsed.data))
+            throw new UnrecoverableError(JobErrorCategory.INVALID_PAYLOAD);
+          const result = await metadata.process(parsed.data);
+          outcome = "completed";
+          domainStatus = result.status;
+          return result;
+        }
         if (job.name === JobType.ASSESS_LOAN_APPLICATION) {
           const payload = assessmentJobSchema.safeParse(job.data);
           if (!payload.success || job.id !== assessmentJobId(payload.data))
@@ -173,11 +197,32 @@ const createWorkerService = ({
             parsed.success &&
             "documentId" in parsed.data
           ) {
-            const payload = await chunks.prepare({
-              payload: parsed.data,
-              chunkingVersion: chunkProcessor.version,
+            const sourcePayload = policyDocumentJobSchema.parse(parsed.data);
+            const uploadFirst = await sessions.session({
+              identity: { subject: "background-worker" },
+              organizationId: parsed.data.tenantId,
+              run: async (db) => {
+                const document = await requireEntityManager(db)
+                  .getRepository(DocumentEntity)
+                  .findOneBy({
+                    organizationId: parsed.data.tenantId,
+                    id: sourcePayload.documentId,
+                  });
+                return document?.uploadFirst === true;
+              },
             });
-            if (payload) await producer.enqueuePolicyChunks(payload);
+            if (uploadFirst) {
+              await producer.enqueuePolicyMetadata({
+                ...parsed.data,
+                metadataVersion: POLICY_METADATA_VERSION,
+              });
+            } else {
+              const payload = await chunks.prepare({
+                payload: parsed.data,
+                chunkingVersion: chunkProcessor.version,
+              });
+              if (payload) await producer.enqueuePolicyChunks(payload);
+            }
           }
           if (chunkJob) {
             const payload = policyChunkJobSchema.parse(job.data);

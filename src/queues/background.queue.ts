@@ -1,6 +1,11 @@
 import { Queue } from "bullmq";
 import { z } from "zod";
 
+import {
+  policyMetadataJobId,
+  policyMetadataJobSchema,
+} from "@src/jobs/policyMetadata.job";
+import type { MetadataJob } from "@src/types/policy-metadata.types";
 import type {
   QueueInspectionInput,
   QueueInspection,
@@ -15,7 +20,6 @@ import {
   borrowerExtractionJobSchema,
   borrowerExtractionJobId,
 } from "@src/jobs/borrowerExtraction.job";
-
 import {
   policyChunkJobSchema,
   policyChunkJobId,
@@ -46,6 +50,7 @@ const createJobProducer = ({
 }: JobProducerDependencies): ChunkJobProducer => {
   const queue = config.redisUrl
     ? new Queue<
+        | MetadataJob
         | ProcessPolicyDocumentJob
         | ChunkJob
         | EmbeddingJob
@@ -78,6 +83,26 @@ const createJobProducer = ({
       await queue.add(JobType.PROCESS_POLICY_DOCUMENT, payload, {
         jobId: policyDocumentJobId(payload),
       });
+    } catch {
+      const { code, message } = QUEUE_UNAVAILABLE;
+      throwError(503, code, message);
+    }
+  };
+  const enqueuePolicyMetadata = async (input: MetadataJob) => {
+    if (!queue) {
+      const { code, message } = QUEUE_NOT_CONFIGURED;
+      throwError(503, code, message);
+    }
+    const payload = policyMetadataJobSchema.parse(input);
+    const jobId = policyMetadataJobId(payload);
+    try {
+      const existing = await queue.getJob(jobId);
+      if (existing) {
+        const state = await existing.getState();
+        if (state === "failed" || state === "completed")
+          await existing.retry(state, { resetAttemptsMade: true });
+      } else
+        await queue.add(JobType.EXTRACT_POLICY_METADATA, payload, { jobId });
     } catch {
       const { code, message } = QUEUE_UNAVAILABLE;
       throwError(503, code, message);
@@ -200,6 +225,7 @@ const createJobProducer = ({
     enqueueAssessment,
     enqueueBorrowerExtraction,
     enqueuePolicyDocument,
+    enqueuePolicyMetadata,
     enqueuePolicyChunks,
     enqueuePolicyEmbeddings,
     close,

@@ -144,8 +144,9 @@ const createProcessingRepository = ({
             payload.policyId ||
           version.originalObjectKey !== original.objectKey ||
           version.originalSha256 !== original.sha256 ||
-          version.policyKey !== original.policyKey ||
-          version.version !== original.policyVersion
+          (!original.uploadFirst &&
+            (version.policyKey !== original.policyKey ||
+              version.version !== original.policyVersion))
         ) {
           const { code, message } = INVALID_DOCUMENT;
           throwError(409, code, message);

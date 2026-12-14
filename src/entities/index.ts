@@ -1,3 +1,4 @@
+import { PolicyMetadataEntity } from "@src/entities/policyMetadata.entity";
 import { AssessmentReportEntity } from "@src/entities/assessmentReport.entity";
 import { ReviewEventEntity } from "@src/entities/reviewEvent.entity";
 import { PolicyRuleSetEntity } from "@src/entities/policyRuleSet.entity";
@@ -21,6 +22,7 @@ import { AuditEntity } from "@src/entities/audit.entity";
 import { PolicyChunkEntity } from "@src/entities/policyChunk.entity";
 
 export const underwritingEntities = [
+  PolicyMetadataEntity,
   AssessmentReportEntity,
   ReviewEventEntity,
   PolicyRuleSetEntity,

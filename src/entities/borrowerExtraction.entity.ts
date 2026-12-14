@@ -43,7 +43,7 @@ export class BorrowerExtractionEntity {
     string | null;
   @Column({ type: "integer", name: "get_calls", default: 0 }) getCalls: number;
   @Column({ type: "boolean", default: false }) captured: boolean;
-  @Column({ type: "jsonb", name: "raw_parts", default: () => "'[]'::jsonb" })
+  @Column({ type: "jsonb", name: "raw_parts", default: () => "'[]'" })
   rawParts: RawPart[];
   @Column({ type: "jsonb", nullable: true }) normalized: RawPart | null;
   @Column({ type: "text", name: "error_code", nullable: true }) errorCode:

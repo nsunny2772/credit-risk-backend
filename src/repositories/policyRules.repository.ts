@@ -29,7 +29,10 @@ import { requireEntityManager } from "@utils/entity-manager";
 import evaluatePolicyRules from "@utils/policy-rule-evaluator";
 import { throwError } from "@utils/throw-error";
 
-const createPolicyRulesRepository = ({ database }: PolicyRulesDependencies) => {
+const createPolicyRulesRepository = ({
+  database,
+  allowSelfPolicyApproval = false,
+}: PolicyRulesDependencies) => {
   const tenants = createTenantService(database);
   const create = async ({
     identity,
@@ -393,14 +396,16 @@ const createPolicyRulesRepository = ({ database }: PolicyRulesDependencies) => {
         if (action === "approve") {
           if (
             policy.status !== "draft" ||
-            policy.createdBy === actor.subject ||
+            (!allowSelfPolicyApproval && policy.createdBy === actor.subject) ||
             !effectiveFrom ||
             (effectiveTo && effectiveTo < effectiveFrom)
           )
             throwError(
               409,
               "POLICY_APPROVAL_CONFLICT",
-              "An independent reviewer and valid dates are required to approve a draft policy",
+              allowSelfPolicyApproval
+                ? "A draft policy and valid effective dates are required"
+                : "An independent reviewer and valid dates are required to approve a draft policy",
             );
           const sources = await manager
             .getRepository(PolicyChunkRunEntity)
@@ -425,6 +430,10 @@ const createPolicyRulesRepository = ({ database }: PolicyRulesDependencies) => {
               "POLICY_SOURCE_UNACCEPTED",
               "Policy approval requires accepted completed source chunks",
             );
+          await db.query(
+            "SELECT set_config('app.policy_approval_mode', $1, true)",
+            [allowSelfPolicyApproval ? "shared_operator" : "independent"],
+          );
           await repository.update(
             { organizationId, id: policyVersionId },
             {
@@ -454,6 +463,10 @@ const createPolicyRulesRepository = ({ database }: PolicyRulesDependencies) => {
           resourceId: policyVersionId,
           details: {
             reason,
+            approvalMode: allowSelfPolicyApproval
+              ? "shared_operator"
+              : "independent",
+            operatorVerified: false,
             effectiveFrom: effectiveFrom ?? null,
             effectiveTo: effectiveTo ?? null,
           },

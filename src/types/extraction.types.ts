@@ -7,6 +7,7 @@ import type {
 import type { Logger } from "winston";
 import type { z } from "zod";
 
+import type { DatabaseSession } from "@connection/database";
 import type { Config } from "@config";
 import type { DocumentRecord, DocumentSelection } from "@models/document.model";
 import type {
@@ -145,7 +146,7 @@ export interface ExtractionFailure {
 
 export interface ExtractionMutation<T> {
   attempt: ExtractionAttempt;
-  run: (manager: EntityManager) => Promise<T>;
+  run: (manager: EntityManager, db: DatabaseSession) => Promise<T>;
 }
 export interface LoadExtractionInput {
   manager: EntityManager;
