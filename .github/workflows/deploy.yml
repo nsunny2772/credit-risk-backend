@@ -33,6 +33,7 @@ jobs:
       AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
       ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
       INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+      CORS_ORIGIN: ${{ vars.ALLOWED_ORIGIN }}
     steps:
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -43,6 +44,8 @@ jobs:
         run: |
           test "$AWS_REGION" = us-east-1
           test -n "$AWS_ROLE_ARN"
+          test -n "$CORS_ORIGIN" || { echo "ALLOWED_ORIGIN repository variable is required" >&2; exit 1; }
+          [[ "$CORS_ORIGIN" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?$ ]] || { echo "ALLOWED_ORIGIN must be an HTTPS origin without a path" >&2; exit 1; }
           test "$ECR_REPOSITORY" = credit-risk-workbench-backend
           [[ "$INSTANCE_ID" =~ ^i-([a-f0-9]{8}|[a-f0-9]{17})$ ]]
 
@@ -188,7 +191,7 @@ jobs:
               --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 \
               --stop-timeout 100 --log-driver json-file \
               --log-opt max-size=10m --log-opt max-file=3 \
-              --env AWS_EC2_METADATA_DISABLED=true "$IMAGE" >/dev/null
+              --env AWS_EC2_METADATA_DISABLED=true --env "CORS_ORIGIN=$CORS_ORIGIN" "$IMAGE" >/dev/null
             healthy "$app" || { echo "New container failed its health check" >&2; exit 1; }
             echo "Backend deployment healthy: $IMAGE"
         run: |
@@ -196,7 +199,7 @@ jobs:
           export IMAGE="143853719652.dkr-ecr.$AWS_REGION.on.aws/$ECR_REPOSITORY@$DIGEST"
           python3 - <<'PYTHON' > "$RUNNER_TEMP/ssm-parameters.json"
           import json, os, shlex
-          prefix = "IMAGE=" + shlex.quote(os.environ["IMAGE"]) + "\nREGION=" + shlex.quote(os.environ["AWS_REGION"])
+          prefix = "IMAGE=" + shlex.quote(os.environ["IMAGE"]) + "\nREGION=" + shlex.quote(os.environ["AWS_REGION"]) + "\nCORS_ORIGIN=" + shlex.quote(os.environ["CORS_ORIGIN"])
           command = "bash -se <<'BACKEND_DEPLOY'\n" + prefix + "\n" + os.environ["DEPLOY_COMMAND"] + "\nBACKEND_DEPLOY"
           json.dump({"commands": [command], "executionTimeout": ["900"]}, __import__("sys").stdout)
           PYTHON
