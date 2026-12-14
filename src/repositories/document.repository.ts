@@ -240,7 +240,6 @@ const createDocumentRepository = (database: AppDatabase) => {
         const objectKey =
           input.type === DocumentType.POLICY
             ? buildPolicyDocumentKey({
-                tenantId: organizationId,
                 policyId: policyId(input.policyKey, organizationId),
                 versionId: id,
               })

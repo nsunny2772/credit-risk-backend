@@ -58,3 +58,8 @@ export interface PresignedUpload {
 export interface WriteObjectInput extends UploadObjectInput {
   body: Buffer;
 }
+
+export interface PolicyDocumentKeyInput {
+  policyId: string;
+  versionId: string;
+}
