@@ -8,7 +8,7 @@ import { loadConfig } from "@config";
 import { createDatabase } from "@connection/database";
 import { errorHandler } from "@middlewares/error-handler";
 import createApplicationRepository from "@repositories/application.repository";
-import { createUnderwritingRoutes } from "@routes/underwriting.routes";
+import { createDocumentUploadRoutes } from "@routes/document-upload.routes";
 import type { ObjectMetadata } from "@src/types/storage.types";
 import type { DocumentStorage } from "@services/s3-storage.service";
 import { withServer } from "@tests/http-test-server";
@@ -106,12 +106,16 @@ const url = process.env.UNDERWRITING_TEST_DATABASE_URL;
       };
       const app = express();
       app.use(express.json());
+      app.use((request, response, next) => {
+        response.locals.identity =
+          request.header("Authorization") === "Bearer foreign" ? foreign : user;
+        next();
+      });
       app.use(
-        createUnderwritingRoutes({
+        "/organizations/:organizationId/documents",
+        createDocumentUploadRoutes({
           database,
           config: loadConfig({}),
-          verify: async (authorization) =>
-            authorization === "Bearer foreign" ? foreign : user,
           storage,
           producer: {
             enqueuePolicyDocument: async () => undefined,

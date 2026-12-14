@@ -18,7 +18,7 @@ const unavailable: AppDatabase = {
   check: async () => false,
 };
 const organizationId = "4c7bc592-bab3-47c9-bf11-e606b2ca2c81";
-describe("underwriting authentication and boundaries", () => {
+describe("underwriting workspace and boundaries", () => {
   it("defaults to underwriting and never exposes legacy demo records", async () => {
     await withServer(
       createApp({
@@ -29,11 +29,19 @@ describe("underwriting authentication and boundaries", () => {
         assert.equal((await fetch(base + "/api/borrowers")).status, 404);
         assert.equal(
           (await fetch(base + "/api/underwriting/organizations")).status,
-          401,
+          404,
         );
         const platform = await (await fetch(base + "/api/platform")).json();
         assert.equal(platform.mode, "underwriting");
         assert.equal(platform.retrieval, "pgvector");
+        assert.equal(platform.authentication, "local_operator");
+        assert.equal(platform.operatorVerified, false);
+        const workspace = await fetch(base + "/api/underwriting/workspace");
+        assert.equal(workspace.status, 503);
+        assert.equal(
+          (await workspace.json()).error.code,
+          "DATABASE_UNAVAILABLE",
+        );
       },
     );
   });
@@ -70,14 +78,13 @@ describe("underwriting authentication and boundaries", () => {
     );
     await assert.rejects(verify("Bearer invented-token"), /invalid or expired/);
   });
-  it("rejects unknown tenant-owned inputs, invalid IDs, amounts and request keys before database access", async () => {
+  it("validates IDs and amounts and reports missing database without requesting login", async () => {
     const app = express();
     app.use(express.json());
     app.use(
       createUnderwritingRoutes({
         database: unavailable,
         config: loadConfig({}),
-        verify: async () => ({ subject: "verified-user" }),
       }),
     );
     app.use(errorHandler);
@@ -94,7 +101,7 @@ describe("underwriting authentication and boundaries", () => {
           body: JSON.stringify({ organizationId, borrowerName: "Bad" }),
         },
       );
-      assert.equal(response.status, 400);
+      assert.equal(response.status, 503);
     });
     assert.equal(
       applicationSchema.safeParse({

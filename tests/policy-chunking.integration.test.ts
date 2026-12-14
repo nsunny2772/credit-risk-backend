@@ -12,7 +12,7 @@ import createApplicationRepository from "@repositories/application.repository";
 import createProcessingRepository from "@repositories/processing.repository";
 import createPolicyChunkRepository from "@repositories/policyChunk.repository";
 import createPolicyChunker from "@services/documentService/policyChunking.service";
-import { createUnderwritingRoutes } from "@routes/underwriting.routes";
+import { createDocumentUploadRoutes } from "@routes/document-upload.routes";
 import { errorHandler } from "@middlewares/error-handler";
 import { policyChunkJobId } from "@src/jobs/policyChunk.job";
 import createJobProducer from "@src/queues/background.queue";
@@ -165,13 +165,17 @@ const redisUrl = process.env.JOB_TEST_REDIS_URL;
       });
       const app = express();
       app.use(express.json());
+      app.use((_request, response, next) => {
+        response.locals.identity = identity;
+        next();
+      });
       app.use(
-        createUnderwritingRoutes({
+        "/organizations/:organizationId/documents",
+        createDocumentUploadRoutes({
           database,
           config,
           storage,
           producer,
-          verify: async () => identity,
         }),
       );
       app.use(errorHandler);

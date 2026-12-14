@@ -27,11 +27,11 @@ export const createRoutes = ({
   router.get("/api/platform", (_request, response) =>
     response.json({
       mode: config.applicationMode,
-      authentication: config.localWorkspaceEnabled
-        ? "local_operator"
-        : config.authIssuer && config.authJwksUrl
-          ? "configured"
+      authentication:
+        config.applicationMode === "underwriting"
+          ? "local_operator"
           : "not_configured",
+      operatorVerified: false,
       retrieval: "pgvector",
     }),
   );
