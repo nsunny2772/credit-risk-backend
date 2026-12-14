@@ -161,7 +161,7 @@ const url = process.env.UNDERWRITING_TEST_DATABASE_URL;
             fetch(path + "/" + document.id + "/complete", { method: "POST" });
           assert.equal((await complete()).status, 409);
           const object = uploads.get(document.id)!;
-          assert.match(object.key, new RegExp(`^tenants/${a.id}/policies/`));
+          assert.match(object.key, /^policies\/[a-f0-9-]+\/versions\//);
           objects.set(object.key, { ...object.metadata, byteSize: 1 });
           assert.equal((await complete()).status, 409);
           objects.set(object.key, {

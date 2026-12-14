@@ -120,7 +120,6 @@ export interface InspectExtractionInput extends DocumentSelection {
   page: number;
 }
 export interface ExtractionArtifactInput {
-  tenantId: string;
   policyId: string;
   policyVersionId: string;
   pipelineVersion: string;

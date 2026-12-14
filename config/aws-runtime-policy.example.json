@@ -5,7 +5,10 @@
       "Sid": "PrivateDocumentArtifacts",
       "Effect": "Allow",
       "Action": ["s3:GetObject", "s3:PutObject"],
-      "Resource": "arn:aws:s3:::REPLACE_PRIVATE_BUCKET/tenants/*"
+      "Resource": [
+        "arn:aws:s3:::REPLACE_PRIVATE_BUCKET/policies/*",
+        "arn:aws:s3:::REPLACE_PRIVATE_BUCKET/tenants/*"
+      ]
     },
     {
       "Sid": "AsyncDocumentAnalysis",
@@ -16,7 +19,9 @@
       ],
       "Resource": "*",
       "Condition": {
-        "StringEquals": { "aws:RequestedRegion": "REPLACE_REGION" }
+        "StringEquals": {
+          "aws:RequestedRegion": "REPLACE_REGION"
+        }
       }
     },
     {

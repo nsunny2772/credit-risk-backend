@@ -1,18 +1,14 @@
 import { z } from "zod";
 
+import type { PolicyDocumentKeyInput } from "@src/types/storage.types";
 import type { ExtractionArtifactInput } from "@src/types/extraction.types";
 
 const id = (value: string) => z.string().uuid().parse(value);
 export const buildPolicyDocumentKey = ({
-  tenantId,
   policyId,
   versionId,
-}: {
-  tenantId: string;
-  policyId: string;
-  versionId: string;
-}) =>
-  `tenants/${id(tenantId)}/policies/${id(policyId)}/versions/${id(versionId)}/original.pdf`;
+}: PolicyDocumentKeyInput) =>
+  `policies/${id(policyId)}/versions/${id(versionId)}/original.pdf`;
 export const buildApplicationDocumentKey = ({
   tenantId,
   applicationId,
@@ -32,7 +28,6 @@ export const buildAssessmentReportKey = ({
 }) => `tenants/${id(tenantId)}/reports/${id(assessmentId)}/report.pdf`;
 
 export const buildExtractionArtifactKey = ({
-  tenantId,
   policyId,
   policyVersionId,
   pipelineVersion,
@@ -44,5 +39,5 @@ export const buildExtractionArtifactKey = ({
     !/^[a-f0-9]{64}$/.test(sha256)
   )
     throw new Error("Invalid extraction identity");
-  return `tenants/${id(tenantId)}/policies/${id(policyId)}/versions/${id(policyVersionId)}/extractions/${pipelineVersion}/${artifact}-${sha256}.json`;
+  return `policies/${id(policyId)}/versions/${id(policyVersionId)}/extractions/${pipelineVersion}/${artifact}-${sha256}.json`;
 };

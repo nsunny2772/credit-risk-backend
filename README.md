@@ -294,3 +294,11 @@ The previous formatting error and asynchronous queue-test race were fixed in com
 In development, the API writes JSON logs to `logs/api.log` and the background worker writes to `logs/worker.log`, alongside console output. Files rotate at 10 MB, retaining three files per process type. The directory is created automatically and ignored by Git. Existing redaction applies to both outputs. Restart running development processes to load this change.
 
 Production and test environments use console output only; production Docker log rotation is unchanged. `LOG_LEVEL=silent` disables logging. No additional credentials or packages are required.
+
+## Policy S3 layout
+
+New policy originals use `policies/<policyId>/versions/<versionId>/original.pdf`. Textract artifacts use `policies/<policyId>/versions/<versionId>/extractions/<pipelineVersion>/<raw|normalized>-<sha256>.json`. Policy IDs and version IDs remain immutable and server-generated.
+
+Existing objects under `tenants/<workspaceId>/policies/...` are not moved or renamed. Downloads and processing read the saved object keys, so previously uploaded files and extraction artifacts remain accessible. Existing upload reservations keep their saved keys as well. No database migration or S3 copy is needed. Application-document and report paths are unchanged.
+
+IAM examples include both `policies/*` and the existing `tenants/*` prefix. If your IAM policy currently allows only `tenants/*`, add the new policy prefix before uploading. Bucket-wide object permissions already cover both prefixes.

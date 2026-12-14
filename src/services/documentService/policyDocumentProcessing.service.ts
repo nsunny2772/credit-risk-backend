@@ -64,7 +64,6 @@ const createPolicyDocumentProcessingService = ({
   }: SaveArtifactInput) => {
     const sha256 = digest(body);
     const key = buildExtractionArtifactKey({
-      tenantId: attempt.payload.tenantId,
       policyId: attempt.payload.policyId,
       policyVersionId: attempt.payload.policyVersionId,
       pipelineVersion,
