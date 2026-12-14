@@ -225,3 +225,48 @@ GET `/api/underwriting/workspace` resolves or creates one workspace on first use
 In local workspace mode, structurally validated completed chunks are accepted for technical indexing and queued for embeddings automatically. The audit reason explicitly distinguishes technical acceptance from policy approval. Extraction review failures and chunk validation failures still stop this path. The normal non-local acceptance workflow is unchanged.
 
 Embedding preparation/queue IDs are idempotent, so a failed enqueue can be retried through the chunk job without rerunning Textract. This does not approve or activate a policy; approved-source retrieval and independent-review restrictions remain. No documents, workers or model calls have been exercised.
+
+## Basic ARM64 API image and ECR publishing
+
+This phase packages only the API. The existing server starts without database, Redis or provider settings; `GET /health` returns HTTP 200 with `{"status":"ok","service":"credit-risk-api"}`. The Docker context excludes `.env` and local credentials, so local integration settings are not inherited. No worker is started, and no auth checks or configuration validation are removed. `/health` is process liveness; `/health/dependencies` correctly returns 503 while services are not configured. Business endpoints are not ready for use in this phase.
+
+The multi-stage Dockerfile uses the verified Node.js 24.22.2 Debian slim multi-platform digest, locked production dependencies, compiled JavaScript, a non-root user and a direct Node command for signal handling. It supports `linux/arm64`. Production installs skip lifecycle scripts. The lockfile includes optional msgpackr extraction acceleration with Linux ARM64 prebuilds; msgpackr retains its JavaScript fallback. No non-optional runtime dependency excludes ARM64 in its package metadata. The workflow is configured to verify ARM64 build and startup with an isolated smoke step before publication; an actual hosted run is still pending.
+
+`.github/workflows/deploy.yml` runs on main pushes and manual dispatch. It calls the existing CI workflow for formatting, audit, lint, types, tests and build. CI's standalone push trigger excludes main to avoid duplicate push validation; PR and other branch checks remain. Existing PostgreSQL/Redis CI fixtures are isolated tests, not deployed services. Manual dispatch on other branches validates code but never authenticates to AWS or publishes. No GitHub environment is introduced, preserving the existing main-branch OIDC trust.
+
+After CI succeeds, a native `ubuntu-24.04-arm` job builds the image and verifies `/health`, ARM64, non-root execution and clean SIGTERM exit with container networking disabled. OIDC/ECR authentication happens afterward. The exact smoke-checked image is tagged and pushed, without rebuilding, to the existing repository with the full commit SHA and `latest` tags. Publishing runs are serialized per branch. The workflow does not connect to or deploy EC2.
+
+Required repository variables: `AWS_REGION=us-east-1`, `AWS_ROLE_ARN=arn:aws:iam::143853719652:role/credit-risk-workbench-github-role`, `ECR_REPOSITORY=credit-risk-workbench-backend`. No permanent AWS keys are needed. The role needs ECR authorization plus push/pull permissions on that repository; the existing main-branch OIDC trust must accept both main pushes and manual main runs. Repository action policies must permit the pinned actions. ECR must allow updating `latest`; retain commit tags used for rollbacks. Rerunning a previously published SHA may conflict if SHA tags are immutable; do not delete existing tags as a shortcut.
+
+### Manual EC2 verification
+
+After the workflow publishes successfully, use the EC2 IAM role and dual-stack endpoints. Replace the SHA below with the workflow's full commit SHA; prefer a recorded digest for reproducible subsequent runs. Do not pass the current development `.env` into this basic container.
+
+```sh
+AWS_USE_DUALSTACK_ENDPOINT=true aws ecr get-login-password \
+  --region us-east-1 --endpoint-url https://ecr.us-east-1.api.aws \
+  | docker login --username AWS --password-stdin \
+    143853719652.dkr-ecr.us-east-1.on.aws
+
+BACKEND_IMAGE=143853719652.dkr-ecr.us-east-1.on.aws/credit-risk-workbench-backend:FULL_COMMIT_SHA
+docker pull "$BACKEND_IMAGE"
+docker run --detach --name credit-risk-api --restart unless-stopped \
+  --publish 127.0.0.1:3001:3001 \
+  --memory 384m --memory-swap 512m --cpus 1 \
+  --read-only --tmpfs /tmp:rw,noexec,nosuid,size=16m \
+  --cap-drop ALL --security-opt no-new-privileges \
+  --stop-timeout 100 \
+  --log-driver json-file --log-opt max-size=10m --log-opt max-file=3 \
+  --env AWS_EC2_METADATA_DISABLED=true \
+  "$BACKEND_IMAGE"
+curl --fail http://127.0.0.1:3001/health
+docker inspect --format '{{.State.Health.Status}}' credit-risk-api
+```
+
+This publishes only to the EC2 loopback address. No public port/security group change, IPv6 Docker egress, tunnel or external connection is needed to verify the basic API. ECR authentication/pull uses the host's IPv6 connectivity. Docker stores a short-lived ECR login token, not permanent IAM keys; run `docker logout 143853719652.dkr-ecr.us-east-1.on.aws` after pulling. Do not print that token or commit Docker's credential file.
+
+A 384 MB container limit leaves headroom on the 1 GB host but is an initial bound, not measured production sizing. Images are built on GitHub, not this EC2 instance. Keep the previous working image and its SHA/digest; stop/remove only this named container when replacing it, and do not prune rollback images or volumes. To stop gracefully, use `docker stop --time 100 credit-risk-api`.
+
+Local Docker build (requires an available daemon): `docker build --platform linux/arm64 -t credit-risk-backend:local .`. No RDS, Redis, worker, Bedrock, Textract, Cloudflare, SSM deployment, PM2, Nginx or new AWS resource is configured by this phase. Existing integrations remain in the code for later configuration.
+
+Validation for this change: formatting, lint, types, production build, 83 enabled tests and the production dependency audit passed (zero vulnerabilities). Eleven optional service-dependent tests were pending; no production services were configured for them. The compiled production API was started in an isolated folder without `.env` or integration settings: `/health` returned 200, `/health/dependencies` returned 503, protected organization access returned 401, and SIGTERM exited cleanly with code 0. Workflow YAML, shell syntax, permissions and publication gating passed structural validation. Local Docker image building is blocked because no Docker daemon is available at `/var/run/docker.sock`; full ARM64 image smoke checks, OIDC/ECR publishing and manual EC2 execution remain unverified until run in their target environments.

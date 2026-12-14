@@ -188,14 +188,16 @@ const redisUrl = process.env.JOB_TEST_REDIS_URL;
       const wait = async () => {
         const deadline = Date.now() + 12000;
         while (Date.now() < deadline) {
-          if (await observer.getFailedCount())
-            throw new Error("Synthetic job failed");
-          if (
-            (await observer.getWaitingCount()) === 0 &&
-            (await observer.getActiveCount()) === 0 &&
-            (await observer.getDelayedCount()) === 0
-          )
-            return;
+          const counts = await observer.getJobCounts(
+            "failed",
+            "waiting",
+            "active",
+            "delayed",
+            "prioritized",
+            "waiting-children",
+          );
+          if (counts.failed) throw new Error("Synthetic job failed");
+          if (Object.values(counts).every((count) => count === 0)) return;
           await delay(40);
         }
         throw new Error("Chunk worker deadline exceeded");
