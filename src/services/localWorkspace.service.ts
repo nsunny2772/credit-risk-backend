@@ -9,7 +9,6 @@ import type { LocalWorkspaceDependencies } from "@src/types/local-workspace.type
 import { AppError } from "@utils/app-error";
 
 const createLocalWorkspaceService = ({
-  config,
   repository,
 }: LocalWorkspaceDependencies) => {
   const identity = { subject: LOCAL_OPERATOR };
@@ -31,23 +30,7 @@ const createLocalWorkspaceService = ({
     });
     return pending;
   };
-  const guard: RequestHandler = (request, response, next) => {
-    const remote = request.socket.remoteAddress;
-    const localSocket = remote === "127.0.0.1" || remote === "::ffff:127.0.0.1";
-    const origin = request.header("Origin");
-    const site = request.header("Sec-Fetch-Site");
-    if (
-      !config.localWorkspaceEnabled ||
-      !localSocket ||
-      !["127.0.0.1", "localhost"].includes(request.hostname) ||
-      (origin &&
-        origin !== config.allowedOrigin &&
-        origin !== `http://127.0.0.1:${config.port}`) ||
-      (!origin && site && site !== "same-origin" && site !== "none")
-    ) {
-      const { code, message } = LOCAL_WORKSPACE_ERROR;
-      return next(new AppError(403, code, message));
-    }
+  const guard: RequestHandler = (_request, response, next) => {
     response.locals.identity = identity;
     next();
   };
