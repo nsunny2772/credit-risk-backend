@@ -26,7 +26,7 @@ Set `APPLICATION_MODE=underwriting` (default). Configure `AUTH_BASE_URL`, the ve
 
 Embedding calls use a local Hugging Face TEI service at `EMBEDDING_URL`; pin `BAAI/bge-m3` to the same exact model commit on that service and in `EMBEDDING_REVISION`. Model identity, revision, finite dimensions and vector normalization are verified. Queries fail rather than falling back to keyword search. The small initial corpus uses exact filtered cosine ranking; an approximate index should be added only after corpus/recall tests justify it. No retrieval percentage is claimed.
 
-Authenticated endpoints live under `/api/underwriting`:
+Authenticated endpoints live under `/api/workbench`:
 
 - `GET/POST /organizations`
 - `GET/POST /organizations/:organizationId/applications`
@@ -96,7 +96,7 @@ Defaults: `CHUNK_TARGET_TOKENS=500`, `CHUNK_MAX_TOKENS=800`, `CHUNK_OVERLAP_TOKE
 
 Chunk runs and chunks use new `policy_chunk_runs` / `policy_document_chunks` tables with tenant RLS, composite source relationships, deterministic IDs and immutable completed results. Policy/document/version ownership is held by the run and inherited by its chunks through a tenant-scoped foreign key. The earlier vector-backed `policy_chunks` table is historical and is not read or populated by this stage.
 
-After running the generated migrations, inspect persisted results through authenticated `GET /api/underwriting/organizations/:organizationId/documents/:documentId/chunks?runId=...&after=...`. The optional cursor is the last chunk index. Owner/admin membership can request or retry the current chunk profile with `POST` to the same path and an empty JSON body. Failed chunk jobs retry independently; an already completed profile is idempotent. The server chooses the source extraction and profile; clients do not submit policy text, S3 keys or tenant authorization claims.
+After running the generated migrations, inspect persisted results through authenticated `GET /api/workbench/organizations/:organizationId/documents/:documentId/chunks?runId=...&after=...`. The optional cursor is the last chunk index. Owner/admin membership can request or retry the current chunk profile with `POST` to the same path and an empty JSON body. Failed chunk jobs retry independently; an already completed profile is idempotent. The server chooses the source extraction and profile; clients do not submit policy text, S3 keys or tenant authorization claims.
 
 For a local preview of a normalized extraction you have downloaded through the authorized extraction workflow:
 
@@ -110,7 +110,7 @@ Limitations: missing/misclassified Textract headings cannot be reliably reconstr
 
 ## Accepted-chunk embeddings (Phase 5)
 
-An owner/admin can record chunk-quality acceptance with `POST /api/underwriting/organizations/:organizationId/documents/:documentId/chunks/accept` and `{chunkRunId, reason}`. This is a source-quality action, not a lending decision or executable-policy approval. Request an index run with `POST .../:documentId/embeddings` and `{chunkRunId}`; inspect runs with `GET .../:documentId/embeddings`. The worker rechecks the current accepted chunk source, stores only missing vectors and never reruns extraction/chunking for an embedding retry.
+An owner/admin can record chunk-quality acceptance with `POST /api/workbench/organizations/:organizationId/documents/:documentId/chunks/accept` and `{chunkRunId, reason}`. This is a source-quality action, not a lending decision or executable-policy approval. Request an index run with `POST .../:documentId/embeddings` and `{chunkRunId}`; inspect runs with `GET .../:documentId/embeddings`. The worker rechecks the current accepted chunk source, stores only missing vectors and never reruns extraction/chunking for an embedding retry.
 
 The adapter is disabled by default. Configure `POLICY_EMBEDDING_ENABLED`, `POLICY_EMBEDDING_PROVIDER=cohere`, an explicitly approved `POLICY_EMBEDDING_MODEL` / `POLICY_EMBEDDING_VERSION`, `POLICY_EMBEDDING_DIMENSIONS`, and `COHERE_API_KEY` in backend `.env`. Model selection/quality acceptance remains pending; no model is silently enabled. The Cohere v2 adapter uses native fetch, float output, explicit search-document/query input type, no truncation, response validation and L2 normalization. Its fixed endpoint prevents clients from substituting arbitrary embedding URLs.
 
@@ -182,7 +182,7 @@ The artifact is escaped, printable HTML (not PDF), with no scripts or remote ass
 
 - Run API (`npm start`) and worker (`npm run worker:start`) as separate processes from the same built revision. Use Node 24, PostgreSQL with pgvector, durable Redis and a private S3 bucket. API and worker share the runtime database role and queue prefix. Keep the migration owner separate from runtime settings. No cloud resources have been provisioned by this change.
 - Use `/health/live` for process liveness, `/health/dependencies` for API database/Redis readiness, and the worker's `/health/ready` for worker readiness. The dependency endpoint returns 503 when either dependency is unavailable. Legacy `/health/ready` retains its earlier behaviour; it is not the deployment dependency gate. Readiness does not prove AWS/model credentials or live acceptance.
-- Inspect recent queue failures at `/api/underwriting/organizations/:organizationId/operations/jobs?state=failed` using the existing access layer. Other supported states are active/waiting/delayed. Results are filtered by the existing workspace context from a bounded 100-job sample, not an exhaustive queue-wide report. Unknown failure messages are replaced with a generic code; payloads, credentials and signed URLs are omitted. A completed queue job may still have partial agent failure: inspect the persisted assessment and use its targeted retry endpoint.
+- Inspect recent queue failures at `/api/workbench/organizations/:organizationId/operations/jobs?state=failed` using the existing access layer. Other supported states are active/waiting/delayed. Results are filtered by the existing workspace context from a bounded 100-job sample, not an exhaustive queue-wide report. Unknown failure messages are replaced with a generic code; payloads, credentials and signed URLs are omitted. A completed queue job may still have partial agent failure: inspect the persisted assessment and use its targeted retry endpoint.
 - Retry through domain endpoints with the same request key when resuming an interrupted operation. Do not delete completed queue IDs or reset processing records to force paid upstream work. Saved Textract pages, embedding batches and successful agent outcomes are reused. Remote exactly-once billing is not guaranteed after a crash between provider response and persistence.
 - Request IDs are generated server-side, returned in X-Request-Id, propagated through async logs and attached to audit metadata. Logs contain route templates, job IDs, outcomes/durations, retrieval latency and Bedrock-reported token counts; provider text/prompts and common secret fields are redacted. Ship JSON logs to the chosen logging backend and alert on failures, queue age, Redis memory, repeated provider throttling and unexpected token/page volumes. Logs are operational telemetry, not a complete billing ledger.
 - AI start/retry/answer and embedding/borrower-extraction routes have a conservative per-process request limit in addition to the API limiter. It does not replace a shared edge limit or an account budget across multiple instances. Existing page/chunk/batch/context/output/attempt limits remain enforced; keep models disabled until approved.
@@ -216,7 +216,7 @@ Grant `bedrock:InvokeModel` on `arn:aws:bedrock:us-east-1::foundation-model/amaz
 
 ## Single-workspace access
 
-Underwriting APIs do not require a login or bearer token. GET `/api/underwriting/workspace` resolves or creates one server-managed workspace. All requests use the same explicitly unverified operator label; client headers cannot select an identity. Existing operator and workspace names are retained to preserve stored records.
+Underwriting APIs do not require a login or bearer token. GET `/api/workbench/workspace` resolves or creates one server-managed workspace. All requests use the same explicitly unverified operator label; client headers cannot select an identity. Existing operator and workspace names are retained to preserve stored records.
 
 Organization selection/registration routes are unavailable. Organization paths are restricted to the resolved workspace. Validation, database role checks, row security, rate limits, cost limits and review constraints remain. This is public access, not authenticated authorization: anyone who can reach the API can access the shared workspace and its enabled actions, including paid provider operations. CORS only controls browser response access. Use synthetic data until authentication is added.
 
@@ -313,7 +313,7 @@ The first extraction layer uses explicit labels, layout titles and table rows wi
 
 `POLICY_METADATA_CONFIDENCE` defaults to 0.95, `POLICY_METADATA_MAX_PAGES` to 5 and `POLICY_METADATA_MAX_CHARACTERS` to 20000. These are operational heuristics, not measured model accuracy. If explicitly enabled with `POLICY_METADATA_LLM_ENABLED=true`, the provider uses the existing Bedrock credentials and `BEDROCK_METADATA_MODEL_ID` (falling back to the configured policy-answer model). It receives only bounded excerpts and unresolved critical fields. JSON, literal values, source IDs and exact quotes are validated; unlabelled model assignments cannot automatically pass the default confidence threshold. The attempt marker is persisted before invocation, preventing repeated paid calls on downstream retries, including uncertain provider failures. Such failures leave exception fields for human confirmation rather than silently making another model call. Bump the processing version for an intentional new extraction algorithm/model pass.
 
-APIs under `/api/underwriting/organizations/:organizationId/documents/:documentId`:
+APIs under `/api/workbench/organizations/:organizationId/documents/:documentId`:
 
 - `GET /metadata`: original extracted candidates, resolved values, confidence/evidence, quality warnings and approval requirements.
 - `POST /metadata/retry` with `{}`: queue/resume only the metadata stage using saved source artifacts.
@@ -329,7 +329,7 @@ Verified locally: generated migrations applied; upload-first form inspected in t
 
 ### Removing a policy from the list
 
-The policy table has a confirmed Delete action backed by `DELETE /api/underwriting/organizations/:organizationId/documents/:documentId`. Owner/admin access is required. This records an audited removal and excludes the policy from active lists; original S3 files, extraction artifacts and historical records remain intact. It is not permanent data erasure. Approved policies must be retired first, and active extraction/metadata/chunk/embedding work blocks removal. Repeated deletes are idempotent. Removed policies reject new document writes, processing and approval; historical source downloads remain available by ID. Apply the generated `PolicyRemoval` and `PolicyRemovalSecurity` migrations before using the action.
+The policy table has a confirmed Delete action backed by `DELETE /api/workbench/organizations/:organizationId/documents/:documentId`. Owner/admin access is required. This records an audited removal and excludes the policy from active lists; original S3 files, extraction artifacts and historical records remain intact. It is not permanent data erasure. Approved policies must be retired first, and active extraction/metadata/chunk/embedding work blocks removal. Repeated deletes are idempotent. Removed policies reject new document writes, processing and approval; historical source downloads remain available by ID. Apply the generated `PolicyRemoval` and `PolicyRemovalSecurity` migrations before using the action.
 
 ### Consolidated policy review and applicability
 
