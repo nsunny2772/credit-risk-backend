@@ -131,7 +131,7 @@ const schema = yup.object({
     .string()
     .oneOf(["development", "test", "production"])
     .default("development"),
-  CORS_ORIGIN: yup.string().url().default("http://127.0.0.1:5173"),
+  ALLOWED_ORIGIN: yup.string().url().default("http://127.0.0.1:5173"),
   RATE_LIMIT_WINDOW_MS: yup
     .number()
     .integer()
@@ -224,7 +224,7 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env) => {
       settings.HOST !== "127.0.0.1" ||
       settings.TRUST_PROXY_HOPS !== 0 ||
       !["127.0.0.1", "localhost"].includes(
-        new URL(settings.CORS_ORIGIN).hostname,
+        new URL(settings.ALLOWED_ORIGIN).hostname,
       ))
   )
     throw new Error(
@@ -291,7 +291,7 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env) => {
     host: settings.HOST,
     port: settings.PORT,
     databaseUrl,
-    corsOrigin: settings.CORS_ORIGIN,
+    allowedOrigin: settings.ALLOWED_ORIGIN,
     rateLimitWindowMs: settings.RATE_LIMIT_WINDOW_MS,
     rateLimitMax: settings.RATE_LIMIT_MAX,
     trustProxyHops: settings.TRUST_PROXY_HOPS,
