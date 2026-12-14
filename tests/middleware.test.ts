@@ -19,7 +19,7 @@ const app = (env: NodeJS.ProcessEnv = {}) =>
 describe("backend middleware", () => {
   it("permits idempotent assessment, investigation and retry preflights only for the configured origin", async () => {
     await withServer(
-      app({ CORS_ORIGIN: "https://workbench.example" }),
+      app({ ALLOWED_ORIGIN: "https://workbench.example" }),
       async (base) => {
         for (const path of [
           "/api/cases/C-2084/assessments",
@@ -73,7 +73,7 @@ describe("backend middleware", () => {
   });
   it("allows configured frontend preflights without allowing arbitrary origins", async () => {
     await withServer(
-      app({ CORS_ORIGIN: "https://workbench.example" }),
+      app({ ALLOWED_ORIGIN: "https://workbench.example" }),
       async (base) => {
         const allowed = await fetch(`${base}/api/cases`, {
           method: "OPTIONS",
@@ -127,7 +127,8 @@ describe("backend middleware", () => {
       /Invalid environment configuration/,
     );
     assert.throws(
-      () => loadConfig({ APPLICATION_MODE: "legacy_demo", CORS_ORIGIN: "*" }),
+      () =>
+        loadConfig({ APPLICATION_MODE: "legacy_demo", ALLOWED_ORIGIN: "*" }),
       /Invalid environment configuration/,
     );
   });
