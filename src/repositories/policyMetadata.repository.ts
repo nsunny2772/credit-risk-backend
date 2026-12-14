@@ -24,6 +24,7 @@ import type {
   MetadataSaveInput,
   MetadataFailureInput,
 } from "@src/types/policy-metadata.types";
+import { policyProductCodes } from "@utils/policy-applicability";
 import { metadataValues } from "@utils/policy-metadata";
 import { requireEntityManager } from "@utils/entity-manager";
 import { recordAuditEvent } from "@repositories/audit.repository";
@@ -213,9 +214,22 @@ const createMetadataRepository = ({
           },
           lock: { mode: "pessimistic_write" },
         });
+        const currentPolicy = await manager
+          .getRepository(PolicyVersionEntity)
+          .findOneBy({ organizationId: input.organizationId, id: input.id });
+        if (
+          currentPolicy &&
+          !["draft", "correction_requested"].includes(currentPolicy.status)
+        ) {
+          const { code, message } = CONFLICT;
+          throwError(409, code, message);
+        }
         if (
           !record ||
-          record.status === MetadataStatus.READY ||
+          (record.status === MetadataStatus.READY &&
+            !(
+              input.review && currentPolicy?.status === "correction_requested"
+            )) ||
           (input.review
             ? record.revision !== input.review.revision
             : record.attemptToken !== input.token)
@@ -310,6 +324,8 @@ const createMetadataRepository = ({
               policyKey: policyReference,
               version: label,
               productCode: loanProduct,
+              productCodes: policyProductCodes(loanProduct),
+              status: "draft",
             },
           );
         }

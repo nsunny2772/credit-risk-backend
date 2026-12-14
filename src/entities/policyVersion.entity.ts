@@ -22,6 +22,16 @@ import { OrganizationEntity } from "@src/entities/organization.entity";
 @ForeignKey(() => OrganizationEntity, ["organizationId"], ["id"], {
   name: "policy_versions_organization_id_fkey",
 })
+@ForeignKey(
+  () => PolicyVersionEntity,
+  ["organizationId", "supersedesVersionId"],
+  ["organizationId", "id"],
+  { name: "policy_version_replacement_fk" },
+)
+@Check(
+  "policy_version_not_self_replacement",
+  "supersedes_version_id IS NULL OR supersedes_version_id<>id",
+)
 @Unique("policy_versions_organization_id_policy_key_version_key", [
   "organizationId",
   "policyKey",
@@ -33,7 +43,7 @@ import { OrganizationEntity } from "@src/entities/organization.entity";
 )
 @Check(
   "policy_versions_status_check",
-  "((status = ANY (ARRAY['draft'::text, 'approved'::text, 'retired'::text])))",
+  "((status = ANY (ARRAY['draft'::text, 'correction_requested'::text, 'approved'::text, 'rejected'::text, 'retired'::text])))",
 )
 @Index("tenant_policy_filters", { synchronize: false })
 export class PolicyVersionEntity {
@@ -59,6 +69,14 @@ export class PolicyVersionEntity {
   @Column({ type: "text", name: "product_code" })
   productCode: string;
 
+  @Column({
+    type: "text",
+    name: "product_codes",
+    array: true,
+    default: () => "'{}'::text[]",
+  })
+  productCodes: string[];
+
   @Column({ type: "text" })
   title: string;
 
@@ -82,6 +100,12 @@ export class PolicyVersionEntity {
 
   @Column({ type: "timestamptz", name: "approved_at", nullable: true })
   approvedAt: Date | null;
+
+  @Column({ type: "timestamptz", name: "retired_at", nullable: true })
+  retiredAt: Date | null;
+
+  @Column({ type: "uuid", name: "supersedes_version_id", nullable: true })
+  supersedesVersionId: string | null;
 
   @Column({ type: "text", name: "created_by" })
   createdBy: string;

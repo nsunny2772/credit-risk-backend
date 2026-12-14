@@ -125,6 +125,7 @@ const createS3Storage = ({
   const createPresignedDownloadUrl = async ({
     key,
     fileName,
+    disposition = "attachment",
   }: DownloadObjectInput) => {
     const store = requireClient();
     try {
@@ -133,7 +134,7 @@ const createS3Storage = ({
         new GetObjectCommand({
           Bucket: config.s3Bucket,
           Key: key,
-          ResponseContentDisposition: `attachment; filename="document"; filename*=UTF-8''${encodeURIComponent(fileName).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16)}`)}`,
+          ResponseContentDisposition: `${disposition}; filename="document"; filename*=UTF-8''${encodeURIComponent(fileName).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16)}`)}`,
           ResponseCacheControl: "private, no-store",
         }),
         { expiresIn: config.s3DownloadExpirySeconds },

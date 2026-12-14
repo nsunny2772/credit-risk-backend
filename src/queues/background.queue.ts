@@ -80,9 +80,11 @@ const createJobProducer = ({
     }
     const payload = policyDocumentJobSchema.parse(input);
     try {
-      await queue.add(JobType.PROCESS_POLICY_DOCUMENT, payload, {
-        jobId: policyDocumentJobId(payload),
-      });
+      const jobId = policyDocumentJobId(payload);
+      const existing = await queue.getJob(jobId);
+      if (existing && (await existing.getState()) === "failed")
+        await existing.retry("failed", { resetAttemptsMade: true });
+      else await queue.add(JobType.PROCESS_POLICY_DOCUMENT, payload, { jobId });
     } catch {
       const { code, message } = QUEUE_UNAVAILABLE;
       throwError(503, code, message);

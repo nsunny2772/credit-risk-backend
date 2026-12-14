@@ -7,18 +7,16 @@ import { RuleSetStatus as Status } from "@constants/policy-rules.constants";
 import { ruleSetSchema } from "@models/policy-rules.model";
 import { PolicyRuleSetEntity } from "@src/entities/policyRuleSet.entity";
 import { PolicyRuleEvaluationEntity } from "@src/entities/policyRuleEvaluation.entity";
-import { DOCUMENT_ERRORS } from "@constants/upload-document.constants";
-import { DocumentRemovalEntity } from "@src/entities/documentRemoval.entity";
 import { PolicyVersionEntity } from "@src/entities/policyVersion.entity";
 import { PolicyDocumentChunkEntity } from "@src/entities/policyDocumentChunk.entity";
 import { PolicyChunkRunEntity } from "@src/entities/policyChunkRun.entity";
 import { PolicyChunkAcceptanceEntity } from "@src/entities/policyChunkAcceptance.entity";
 import { UnderwritingAssessmentEntity } from "@src/entities/underwritingAssessment.entity";
 import { FinancialMetricRunEntity } from "@src/entities/financialMetricRun.entity";
+import createPolicyGovernanceRepository from "@repositories/policyGovernance.repository";
 import createTenantService from "@services/tenant.service";
 import { recordAuditEvent } from "@repositories/audit.repository";
 import type {
-  PolicySourceTransition,
   PolicyRulesDependencies,
   RuleSetCreation,
   RuleSetTransition,
@@ -373,124 +371,20 @@ const createPolicyRulesRepository = ({
     });
     return result;
   };
-  const transitionPolicy = async ({
-    identity,
-    organizationId,
-    policyVersionId,
-    action,
-    effectiveFrom,
-    effectiveTo,
-    reason,
-  }: PolicySourceTransition) => {
-    const result = await tenants.authorized({
-      identity,
-      organizationId,
-      allowed: ["owner", "admin", "reviewer"],
-      run: async (db, actor) => {
-        const manager = requireEntityManager(db);
-        if (
-          await manager
-            .getRepository(DocumentRemovalEntity)
-            .existsBy({ organizationId, documentId: policyVersionId })
-        ) {
-          const { POLICY_REMOVED } = DOCUMENT_ERRORS;
-          const { code, message } = POLICY_REMOVED;
-          throwError(410, code, message);
-        }
-        const repository = manager.getRepository(PolicyVersionEntity);
-        const policy = await repository.findOne({
-          where: { organizationId, id: policyVersionId },
-          lock: { mode: "pessimistic_write" },
-        });
-        if (!policy)
-          throwError(404, "POLICY_NOT_FOUND", "Policy version not found");
-        if (action === "approve") {
-          if (
-            policy.status !== "draft" ||
-            (!allowSelfPolicyApproval && policy.createdBy === actor.subject) ||
-            !effectiveFrom ||
-            (effectiveTo && effectiveTo < effectiveFrom)
-          )
-            throwError(
-              409,
-              "POLICY_APPROVAL_CONFLICT",
-              allowSelfPolicyApproval
-                ? "A draft policy and valid effective dates are required"
-                : "An independent reviewer and valid dates are required to approve a draft policy",
-            );
-          const sources = await manager
-            .getRepository(PolicyChunkRunEntity)
-            .createQueryBuilder("run")
-            .innerJoin(
-              PolicyChunkAcceptanceEntity,
-              "acceptance",
-              "acceptance.organization_id=run.organization_id AND acceptance.chunk_run_id=run.id",
-            )
-            .where(
-              "run.organization_id=:organizationId AND run.policy_version_id=:policyVersionId AND run.status=:status",
-              {
-                organizationId,
-                policyVersionId,
-                status: ChunkRunStatus.CHUNKED,
-              },
-            )
-            .getCount();
-          if (!sources)
-            throwError(
-              422,
-              "POLICY_SOURCE_UNACCEPTED",
-              "Policy approval requires accepted completed source chunks",
-            );
-          await db.query(
-            "SELECT set_config('app.policy_approval_mode', $1, true)",
-            [allowSelfPolicyApproval ? "shared_operator" : "independent"],
-          );
-          await repository.update(
-            { organizationId, id: policyVersionId },
-            {
-              status: "approved",
-              effectiveFrom,
-              effectiveTo: effectiveTo ?? null,
-              approvedBy: actor.subject,
-              approvedAt: new Date(),
-            },
-          );
-        } else {
-          if (policy.status !== "approved")
-            throwError(
-              409,
-              "POLICY_RETIREMENT_CONFLICT",
-              "Only an approved policy version can be retired",
-            );
-          await repository.update(
-            { organizationId, id: policyVersionId },
-            { status: "retired" },
-          );
-        }
-        await recordAuditEvent({
-          db,
-          actor,
-          action: `policy.${action}`,
-          resourceId: policyVersionId,
-          details: {
-            reason,
-            approvalMode: allowSelfPolicyApproval
-              ? "shared_operator"
-              : "independent",
-            operatorVerified: false,
-            effectiveFrom: effectiveFrom ?? null,
-            effectiveTo: effectiveTo ?? null,
-          },
-        });
-        const updated = await repository.findOneByOrFail({
-          organizationId,
-          id: policyVersionId,
-        });
-        return updated;
-      },
-    });
-    return result;
+  const governance = createPolicyGovernanceRepository({
+    database,
+    allowSelfPolicyApproval,
+  });
+  const transitionPolicy = governance.transition;
+  const policyDetails = governance.details;
+  return {
+    create,
+    list,
+    transition,
+    evaluate,
+    evaluations,
+    transitionPolicy,
+    policyDetails,
   };
-  return { create, list, transition, evaluate, evaluations, transitionPolicy };
 };
 export default createPolicyRulesRepository;

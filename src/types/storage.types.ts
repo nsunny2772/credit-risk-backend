@@ -42,6 +42,7 @@ export interface S3StorageDependencies {
 }
 
 export interface DownloadObjectInput {
+  disposition?: "inline" | "attachment";
   key: string;
   fileName: string;
 }

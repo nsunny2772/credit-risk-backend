@@ -35,6 +35,15 @@ const createPolicyRulesService = (dependencies: PolicyRulesDependencies) => {
     const result = await repository.transitionPolicy(input);
     return result;
   };
-  return { create, list, transition, evaluate, evaluations, transitionPolicy };
+  const policyDetails = repository.policyDetails;
+  return {
+    create,
+    list,
+    transition,
+    evaluate,
+    evaluations,
+    transitionPolicy,
+    policyDetails,
+  };
 };
 export default createPolicyRulesService;

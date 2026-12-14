@@ -11,6 +11,14 @@ const createPolicyRagService = ({
 }: PolicyRagDependencies): PolicyRagService => {
   const answer: PolicyRagService["answer"] = async (input) => {
     const context = await retrieval.search(input);
+    if (!context.passages.length)
+      return {
+        status: "insufficient_evidence",
+        claims: [],
+        sources: [],
+        model: provider.model,
+        profile: context.profile,
+      };
     if (!provider.configured) {
       const { code, message } = POLICY_RAG_ERRORS.NOT_CONFIGURED;
       throwError(503, code, message);

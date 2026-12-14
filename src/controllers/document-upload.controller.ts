@@ -99,10 +99,17 @@ const createDocumentUploadController = ({
   };
   const download = async (request: Request, response: Response) => {
     const { identity, organizationId, id } = context({ request, response });
-    response.set("Cache-Control", "private, no-store");
-    response.json(
-      await documentService.getDownloadUrl({ identity, organizationId, id }),
-    );
+    const query = z
+      .object({ view: z.literal("inline").optional() })
+      .strict()
+      .parse(request.query);
+    const result = await documentService.getDownloadUrl({
+      identity,
+      organizationId,
+      id,
+      inline: query.view === "inline",
+    });
+    response.set("Cache-Control", "private, no-store").json(result);
   };
   const remove = async (request: Request, response: Response) => {
     const result = await documentService.remove(context({ request, response }));

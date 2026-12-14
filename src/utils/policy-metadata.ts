@@ -20,7 +20,8 @@ const labels: Record<MetadataField, string> = {
   policyReference:
     "(?:policy (?:reference|ref(?:erence)?\\.?|number|no\\.?|code)|document (?:reference|number|code))",
   version: "(?:(?:policy |document )?(?:version|revision)(?: number| no\\.?)?)",
-  loanProduct: "(?:(?:loan |lending )?product(?: code| name)?|loan type)",
+  loanProduct:
+    "(?:(?:applicable )?(?:loan |lending )?products?(?: codes?| names?)?|loan types?)",
   effectiveFrom: "(?:effective (?:from|date)|commencement date|valid from)",
   effectiveUntil:
     "(?:effective (?:until|to)|expiry date|valid until|expiration date)",

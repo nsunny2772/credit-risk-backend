@@ -52,7 +52,9 @@ export type PolicyRulesService = ReturnType<
 
 export interface PolicySourceTransition extends DocumentContext {
   policyVersionId: string;
-  action: "approve" | "retire";
+  action: "approve" | "retire" | "reject" | "request_correction";
+  requestKey?: string;
+  expectedMetadataRevision?: number;
   effectiveFrom?: string;
   effectiveTo?: string | null;
   reason: string;

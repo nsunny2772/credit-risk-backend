@@ -5,9 +5,9 @@ import type { PolicyEmbeddingProvider } from "@src/types/policy-embedding.types"
 export interface PolicyRetrievalInput {
   identity: Identity;
   organizationId: string;
-  policyVersionId: string;
+  policyVersionId?: string;
   productCode: string;
-  assessmentDate: string;
+  assessmentDate?: string;
   query: string;
   topK?: number;
 }
@@ -16,6 +16,7 @@ export interface PolicyRetrievalDependencies {
   provider: PolicyEmbeddingProvider;
 }
 export interface PolicyPassage {
+  policyTitle: string;
   organizationId: string;
   policyId: string;
   policyVersionId: string;
