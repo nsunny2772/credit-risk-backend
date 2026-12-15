@@ -286,32 +286,6 @@ const createDocumentRepository = (database: AppDatabase) => {
             throwError(404, code, message);
           }
         }
-        if (input.type === DocumentType.POLICY && input.uploadFirst) {
-          const existingUpload = await documents.findOneBy({
-            organizationId,
-            type: DocumentType.POLICY,
-            policyKey: input.policyKey,
-            policyVersion: input.policyVersion,
-            sha256: input.sha256,
-            uploadFirst: true,
-          });
-          if (existingUpload) {
-            const removal = await manager
-              .getRepository(DocumentRemovalEntity)
-              .findOneBy({
-                organizationId,
-                documentId: existingUpload.id,
-              });
-            if (!removal) {
-              const existing = await findRow({
-                db,
-                organizationId,
-                id: existingUpload.id,
-              });
-              return existing;
-            }
-          }
-        }
         if (input.type === DocumentType.POLICY) {
           const version = await manager
             .getRepository(PolicyVersionEntity)
