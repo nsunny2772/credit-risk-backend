@@ -34,6 +34,7 @@ export const createUnderwritingRoutes = ({
   config,
   storage = createS3Storage({ config }),
   producer,
+  events,
 }: UnderwritingRoutesInput) => {
   const router = Router();
   const costLimit = createCostLimit(config);
@@ -234,7 +235,7 @@ export const createUnderwritingRoutes = ({
   );
   router.use(
     "/organizations/:organizationId/documents",
-    createDocumentUploadRoutes({ database, config, storage, producer }),
+    createDocumentUploadRoutes({ database, config, storage, producer, events }),
   );
   return router;
 };

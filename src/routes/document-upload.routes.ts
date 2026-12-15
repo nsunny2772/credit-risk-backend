@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
 
+import createDocumentProgressController from "@controllers/document-progress.controller";
+import createDocumentProgressService from "@services/documentService/documentProgress.service";
 import createPolicyMetadataService from "@services/documentService/policyMetadata.service";
 import createMetadataController from "@controllers/policy-metadata.controller";
 import createCostLimit from "@middlewares/cost-limit";
@@ -25,15 +27,22 @@ import createDocumentService from "@services/documentService/document.service";
 import createUploadService from "@services/uploadService/uploadFiles.service";
 import createS3Storage from "@services/s3-storage.service";
 import { AppError } from "@utils/app-error";
+import { createLogger } from "@utils/logger";
 
 export const createDocumentUploadRoutes = ({
   database,
   config,
   storage = createS3Storage({ config }),
   producer = createJobProducer({ config }),
+  events,
 }: DocumentRoutesInput) => {
   const router = Router({ mergeParams: true });
   const costLimit = createCostLimit(config);
+  const progress = createDocumentProgressService({
+    database,
+    logger: createLogger(config.logLevel),
+    publish: events?.publish,
+  });
   const repository = createDocumentRepository(database);
   const documentService = createDocumentService({
     repository,
@@ -48,8 +57,13 @@ export const createDocumentUploadRoutes = ({
       storage,
       producer,
       processingRepository: createProcessingRepository({ database }),
+      progress,
     }),
     documentService,
+  });
+  const progressController = createDocumentProgressController({
+    progress,
+    events,
   });
   router.param("documentId", (_request, _response, next, id: string) => {
     if (!z.string().uuid().safeParse(id).success)
@@ -58,6 +72,8 @@ export const createDocumentUploadRoutes = ({
   });
   router.get("/capabilities", controller.capabilities);
   router.get("/", controller.list);
+  router.get("/:documentId/status", progressController.status);
+  router.get("/:documentId/events", progressController.stream);
   router.post("/", controller.reserve);
   router.use("/:documentId", controller.activeWrite);
   router.delete("/:documentId", controller.remove);
@@ -94,7 +110,13 @@ export const createDocumentUploadRoutes = ({
   );
   router.get("/:documentId/borrower-extraction", borrowerController.inspect);
   const metadata = createMetadataController(
-    createPolicyMetadataService({ config, database, storage, producer }),
+    createPolicyMetadataService({
+      config,
+      database,
+      storage,
+      producer,
+      progress,
+    }),
   );
   router.get("/:documentId/metadata", metadata.inspect);
   router.post("/:documentId/metadata/retry", costLimit, metadata.retry);

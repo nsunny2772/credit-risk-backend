@@ -1,5 +1,10 @@
 import { Worker, UnrecoverableError, DelayedError } from "bullmq";
 
+import createDocumentProgressService from "@services/documentService/documentProgress.service";
+import {
+  DocumentProgressStage,
+  DocumentStageStatus,
+} from "@constants/document-progress.constants";
 import createPolicyMetadataService from "@services/documentService/policyMetadata.service";
 import {
   policyMetadataJobId,
@@ -114,6 +119,13 @@ const createWorkerService = ({
   const worker = new Worker(
     config.policyQueueName,
     async (job, token) => {
+      const progress = createDocumentProgressService({
+        database,
+        logger,
+        publish: async (notice) => {
+          await job.updateProgress(notice);
+        },
+      });
       const started = performance.now();
       let outcome = "failed";
       let domainStatus: string | null = null;
@@ -122,7 +134,10 @@ const createWorkerService = ({
           const parsed = policyMetadataJobSchema.safeParse(job.data);
           if (!parsed.success || job.id !== policyMetadataJobId(parsed.data))
             throw new UnrecoverableError(JobErrorCategory.INVALID_PAYLOAD);
-          const result = await metadata.process(parsed.data);
+          const result = await metadata.process(parsed.data, progress, {
+            attempt: job.attemptsMade + 1,
+            maxAttempts: job.opts.attempts ?? 1,
+          });
           outcome = "completed";
           domainStatus = result.status;
           return result;
@@ -179,18 +194,17 @@ const createWorkerService = ({
           throw new UnrecoverableError(JobErrorCategory.INVALID_PAYLOAD);
         logger.info("background_job", { ...context, operation: "start" });
         try {
-          const result = await (
-            embeddingJob
-              ? embeddingProcessor
-              : chunkJob
-                ? chunkProcessor
-                : processor
-          ).process({
+          const input = {
             payload: job.data,
             jobId: job.id ?? "",
             attempt: job.attemptsMade + 1,
             maxAttempts: job.opts.attempts ?? 1,
-          });
+          };
+          const result = embeddingJob
+            ? await embeddingProcessor.process(input)
+            : chunkJob
+              ? await chunkProcessor.process({ ...input, progress })
+              : await processor.process({ ...input, progress });
           if (
             !chunkJob &&
             !embeddingJob &&
@@ -321,6 +335,25 @@ const createWorkerService = ({
       )
         void chunks
           .terminal(parsed.data)
+          .then(() =>
+            createDocumentProgressService({
+              database,
+              logger,
+              publish: async (notice) => {
+                await job.updateProgress(notice);
+              },
+            }).update({
+              payload: {
+                tenantId: parsed.data.tenantId,
+                documentId: parsed.data.documentId,
+              },
+              update: {
+                stage: DocumentProgressStage.CHUNKING,
+                status: DocumentStageStatus.FAILED,
+                errorCode: JobErrorCategory.INFRASTRUCTURE_UNAVAILABLE,
+              },
+            }),
+          )
           .catch(() =>
             logger.error("chunk_failure_persistence", { jobId: job.id }),
           );

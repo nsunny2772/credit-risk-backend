@@ -11,6 +11,10 @@ import {
   TextractStatus,
   TEXTRACT_FEATURES,
 } from "@constants/extraction.constants";
+import {
+  DocumentProgressStage,
+  DocumentStageStatus,
+} from "@constants/document-progress.constants";
 import { JobErrorCategory, ProcessingStatus } from "@constants/job.constants";
 import {
   normalizedDocumentSchema,
@@ -25,6 +29,7 @@ import type {
   PolicyProcessingDependencies,
   ProcessPolicyInput,
 } from "@src/types/job.types";
+import type { DocumentProgressService } from "@src/types/document-progress.types";
 import {
   normalizeTextract,
   validateExtraction,
@@ -84,8 +89,22 @@ const createPolicyDocumentProcessingService = ({
     });
     return { key, sha256, bytes: body.length };
   };
-  const run = async (input: Omit<RunExtractionInput, "pipelineVersion">) => {
-    const { payload, token, document } = input;
+  const run = async (
+    input: Omit<RunExtractionInput, "pipelineVersion"> & {
+      progress?: DocumentProgressService;
+      tracker: { stage: DocumentProgressStage };
+    },
+  ) => {
+    const { payload, token, document, progress, tracker } = input;
+    const mark = async (status: DocumentStageStatus) => {
+      await progress?.update({
+        payload: {
+          tenantId: payload.tenantId,
+          documentId: payload.documentId,
+        },
+        update: { stage: tracker.stage, status },
+      });
+    };
     const attempt = { payload, token, pipelineVersion };
     const clientRequestToken = digest(
       `${payload.tenantId}:${document.id}:${document.sha256}:${pipelineVersion}`,
@@ -110,6 +129,8 @@ const createPolicyDocumentProcessingService = ({
     )
       limit();
     if (!record.textractJobId) {
+      tracker.stage = DocumentProgressStage.TEXTRACT_SUBMITTED;
+      await mark(DocumentStageStatus.PROCESSING);
       const textractJobId = await textract.start({
         bucket: config.s3Bucket,
         key: document.objectKey,
@@ -117,17 +138,23 @@ const createPolicyDocumentProcessingService = ({
       });
       await extractions.recordStarted({ ...attempt, textractJobId });
       record = { ...record, textractJobId };
+      await mark(DocumentStageStatus.COMPLETED);
       logger.info("policy_extraction", {
         documentId: document.id,
         tenantId: payload.tenantId,
         operation: "analysis_started",
         pipelineVersion,
       });
+    } else {
+      tracker.stage = DocumentProgressStage.TEXTRACT_SUBMITTED;
+      await mark(DocumentStageStatus.COMPLETED);
     }
+    tracker.stage = DocumentProgressStage.TEXTRACT_PROCESSING;
     await extractions.stage({
       ...attempt,
       status: ProcessingStatus.TEXTRACT_PROCESSING,
     });
+    await mark(DocumentStageStatus.PROCESSING);
     if (!record.completedAt) {
       if (
         record.rawParts.length >= config.textractMaxResultPages ||
@@ -210,6 +237,10 @@ const createPolicyDocumentProcessingService = ({
         pageCount: pageCount ?? record.pageCount,
       };
     }
+    tracker.stage = DocumentProgressStage.TEXTRACT_PROCESSING;
+    await mark(DocumentStageStatus.COMPLETED);
+    tracker.stage = DocumentProgressStage.TEXTRACT_COMPLETED;
+    await mark(DocumentStageStatus.COMPLETED);
     const responses: GetDocumentAnalysisCommandOutput[] = [];
     let expectedNextToken: string | null = null;
     for (const part of record.rawParts) {
@@ -235,10 +266,12 @@ const createPolicyDocumentProcessingService = ({
       const { code, message } = EXTRACTION_INTEGRITY;
       throwError(503, code, message);
     }
+    tracker.stage = DocumentProgressStage.NORMALIZATION_PROCESSING;
     await extractions.stage({
       ...attempt,
       status: ProcessingStatus.NORMALIZING,
     });
+    await mark(DocumentStageStatus.PROCESSING);
     const normalized = normalizeTextract({
       documentId: document.id,
       sourceSha256: document.sha256,
@@ -246,10 +279,15 @@ const createPolicyDocumentProcessingService = ({
       responses,
     });
     normalizedDocumentSchema.parse(normalized.document);
+    await mark(DocumentStageStatus.COMPLETED);
+    tracker.stage = DocumentProgressStage.NORMALIZATION_COMPLETED;
+    await mark(DocumentStageStatus.COMPLETED);
+    tracker.stage = DocumentProgressStage.QUALITY_VALIDATION;
     await extractions.stage({
       ...attempt,
       status: ProcessingStatus.VALIDATING,
     });
+    await mark(DocumentStageStatus.PROCESSING);
     const quality = validateExtraction({
       ...normalized,
       responses,
@@ -270,6 +308,11 @@ const createPolicyDocumentProcessingService = ({
       quality,
       parserVersion: normalized.document.parserVersion,
     });
+    await mark(
+      quality.status === ProcessingStatus.PARSED
+        ? DocumentStageStatus.COMPLETED
+        : DocumentStageStatus.REVIEW_REQUIRED,
+    );
     logger.info("policy_extraction", {
       tenantId: payload.tenantId,
       documentId: document.id,
@@ -284,8 +327,10 @@ const createPolicyDocumentProcessingService = ({
     payload,
     attempt,
     maxAttempts,
+    progress,
   }: ProcessPolicyInput) => {
     const token = uuid();
+    const tracker = { stage: DocumentProgressStage.TEXTRACT_SUBMITTED };
     try {
       const document = await repository.begin({ payload, token, attempt });
       if (!document) return { alreadyProcessed: true, status: null };
@@ -295,6 +340,8 @@ const createPolicyDocumentProcessingService = ({
         token,
         document,
         startedAt: Date.now(),
+        progress,
+        tracker,
       });
       return { alreadyProcessed: false, status: result.status };
     } catch (error) {
@@ -318,14 +365,25 @@ const createPolicyDocumentProcessingService = ({
                 : error instanceof AppError
                   ? JobErrorCategory.STORAGE_UNAVAILABLE
                   : JobErrorCategory.INFRASTRUCTURE_UNAVAILABLE;
+      const terminal = permanent || attempt >= maxAttempts;
       await repository.finish({
         payload,
         token,
-        status:
-          permanent || attempt >= maxAttempts
-            ? ProcessingStatus.FAILED
-            : ProcessingStatus.QUEUED,
+        status: terminal ? ProcessingStatus.FAILED : ProcessingStatus.QUEUED,
         errorCategory: category,
+      });
+      await progress?.update({
+        payload: {
+          tenantId: payload.tenantId,
+          documentId: payload.documentId,
+        },
+        update: {
+          stage: tracker.stage,
+          status: terminal
+            ? DocumentStageStatus.FAILED
+            : DocumentStageStatus.PROCESSING,
+          errorCode: category,
+        },
       });
       throw error;
     }

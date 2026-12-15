@@ -17,6 +17,7 @@ export const createRoutes = ({
   database,
   config = loadConfig(),
   producer,
+  events,
 }: RoutesInput) => {
   const router = Router();
   router.use("/health", createHealthRoutes(database));
@@ -38,7 +39,7 @@ export const createRoutes = ({
   if (config.applicationMode === "underwriting") {
     router.use(
       "/api/workbench",
-      createUnderwritingRoutes({ database, config, producer }),
+      createUnderwritingRoutes({ database, config, producer, events }),
     );
     return router;
   }

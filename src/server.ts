@@ -12,11 +12,16 @@ const server = app.listen(config.port, config.host, () =>
   logger.info(`Application listening at http://${config.host}:${config.port}`),
 );
 let stopping = false;
-const shutdown = () => {
+const shutdown = async () => {
   if (stopping) return;
   stopping = true;
   const timeout = setTimeout(() => process.exit(1), API_SHUTDOWN_TIMEOUT_MS);
   timeout.unref();
+  try {
+    await app.locals.closeDocumentEvents?.();
+  } catch {
+    process.exitCode = 1;
+  }
   server.close(async () => {
     try {
       await app.locals.closeBackgroundJobs();
@@ -30,6 +35,7 @@ const shutdown = () => {
 };
 server.on("error", async () => {
   logger.error("API failed to start");
+  await app.locals.closeDocumentEvents?.();
   await app.locals.closeBackgroundJobs();
   await database.close();
   process.exitCode = 1;

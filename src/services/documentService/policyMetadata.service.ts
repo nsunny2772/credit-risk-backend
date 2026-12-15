@@ -14,6 +14,11 @@ import {
   METADATA_ERRORS,
   REQUIRED_METADATA_FIELDS,
 } from "@constants/policy-metadata.constants";
+import {
+  DocumentProgressStage,
+  DocumentStageStatus,
+} from "@constants/document-progress.constants";
+import type { DocumentProgressService } from "@src/types/document-progress.types";
 import type {
   MetadataDependencies,
   MetadataSelection,
@@ -27,6 +32,7 @@ import {
   resolveMetadata,
   metadataDate,
 } from "@utils/policy-metadata";
+import { AppError } from "@utils/app-error";
 import { throwError } from "@utils/throw-error";
 
 const { NOT_READY, INVALID, CONFLICT } = METADATA_ERRORS;
@@ -36,6 +42,7 @@ const createPolicyMetadataService = ({
   storage,
   producer,
   provider = createMetadataProvider({ config }),
+  progress: apiProgress,
 }: MetadataDependencies) => {
   const repository = createMetadataRepository({ database });
   const chunks = createPolicyChunkRepository({ database });
@@ -99,12 +106,21 @@ const createPolicyMetadataService = ({
     });
     return { queued: true };
   };
-  const process = async (payload: MetadataJob) => {
+  const process = async (
+    payload: MetadataJob,
+    progress?: DocumentProgressService,
+    retry?: { attempt: number; maxAttempts: number },
+  ) => {
     const input: MetadataSelection = {
       identity: { subject: "background-worker" },
       organizationId: payload.tenantId,
       id: payload.documentId,
       background: true,
+    };
+    const writer = progress ?? apiProgress;
+    const progressPayload = {
+      tenantId: payload.tenantId,
+      documentId: payload.documentId,
     };
     const source = await repository.source(input);
     if (source.removed) {
@@ -127,6 +143,13 @@ const createPolicyMetadataService = ({
         status: source.metadata?.status ?? MetadataStatus.REVIEW_REQUIRED,
       };
     }
+    await writer?.update({
+      payload: progressPayload,
+      update: {
+        stage: DocumentProgressStage.METADATA_EXTRACTION,
+        status: DocumentStageStatus.PROCESSING,
+      },
+    });
     try {
       const extraction = source.extraction;
       if (
@@ -194,10 +217,31 @@ const createPolicyMetadataService = ({
         extracted: result,
         threshold: config.metadataConfidence,
       });
+      await writer?.update({
+        payload: progressPayload,
+        update: {
+          stage: DocumentProgressStage.METADATA_EXTRACTION,
+          status:
+            saved.status === MetadataStatus.READY
+              ? DocumentStageStatus.COMPLETED
+              : DocumentStageStatus.REVIEW_REQUIRED,
+        },
+      });
       await continueChunks(input);
       return { status: saved.status };
     } catch (error) {
       await repository.fail({ ...input, token: record.attemptToken });
+      const terminal = !retry || retry.attempt >= retry.maxAttempts;
+      await writer?.update({
+        payload: progressPayload,
+        update: {
+          stage: DocumentProgressStage.METADATA_EXTRACTION,
+          status: terminal
+            ? DocumentStageStatus.FAILED
+            : DocumentStageStatus.PROCESSING,
+          errorCode: error instanceof AppError ? error.code : "METADATA_FAILED",
+        },
+      });
       throw error;
     }
   };
@@ -308,6 +352,16 @@ const createPolicyMetadataService = ({
       threshold: config.metadataConfidence,
       extractionConfirmed: input.confirmExtraction,
       review: input,
+    });
+    await apiProgress?.update({
+      payload: { tenantId: input.organizationId, documentId: input.id },
+      update: {
+        stage: DocumentProgressStage.METADATA_EXTRACTION,
+        status:
+          saved.status === MetadataStatus.READY
+            ? DocumentStageStatus.COMPLETED
+            : DocumentStageStatus.REVIEW_REQUIRED,
+      },
     });
     await continueChunks(input);
     return { metadata: saved };

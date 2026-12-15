@@ -5,6 +5,7 @@ import type createPolicyMetadataService from "@services/documentService/policyMe
 import type { PolicyExtractionEntity } from "@src/entities/policyExtraction.entity";
 import type { Config } from "@config";
 import type { AppDatabase } from "@repositories/borrower.repository";
+import type { DocumentProgressService } from "@src/types/document-progress.types";
 import type { NormalizedDocument } from "@src/types/extraction.types";
 import type { DocumentSelection } from "@models/document.model";
 import type {
@@ -68,6 +69,7 @@ export interface MetadataDependencies {
   storage: ObjectStorageService;
   producer: JobProducer;
   provider?: MetadataProvider;
+  progress?: DocumentProgressService;
 }
 export interface MetadataReviewInput extends DocumentSelection {
   revision: number;

@@ -2,6 +2,7 @@ import type { Logger } from "winston";
 import type { EntityManager } from "typeorm";
 
 import type { DatabaseSession } from "@connection/database";
+import type { DocumentProgressService } from "@src/types/document-progress.types";
 import type { MetadataJob } from "@src/types/policy-metadata.types";
 import type createPolicyChunkRequestService from "@services/documentService/policyChunkRequest.service";
 import type { ProcessingRepository } from "@src/types/job.types";
@@ -166,6 +167,7 @@ export interface ChunkProcessInput {
   jobId: string;
   attempt: number;
   maxAttempts: number;
+  progress?: DocumentProgressService;
 }
 export interface ChunkJobProducer extends JobProducer {
   enqueuePolicyMetadata: (payload: MetadataJob) => Promise<void>;

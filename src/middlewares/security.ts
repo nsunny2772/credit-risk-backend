@@ -25,7 +25,13 @@ export const registerSecurity = (app: Express, config: Config) => {
       maxAge: 600,
     }),
   );
-  app.use(compression());
+  app.use(
+    compression({
+      filter: (request, response) =>
+        !request.path.endsWith("/events") &&
+        compression.filter(request, response),
+    }),
+  );
   app.use(
     "/api",
     rateLimit({

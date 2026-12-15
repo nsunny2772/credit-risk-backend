@@ -2,6 +2,7 @@ import type { ConnectionOptions } from "bullmq";
 import type { Logger } from "winston";
 
 import type { MetadataJob } from "@src/types/policy-metadata.types";
+import type { DocumentProgressService } from "@src/types/document-progress.types";
 import type { BorrowerExtractionJob } from "@src/types/borrower-extraction.types";
 import type {
   QueueInspectionInput,
@@ -92,6 +93,7 @@ export interface PolicyProcessorInput {
   jobId: string;
   attempt: number;
   maxAttempts: number;
+  progress?: DocumentProgressService;
 }
 export interface ProcessingRepository {
   getPayload: (

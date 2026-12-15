@@ -2,6 +2,10 @@ import { v4 as uuid } from "uuid";
 import { UnrecoverableError } from "bullmq";
 
 import { ChunkRunStatus, CHUNK_ERRORS } from "@constants/chunking.constants";
+import {
+  DocumentProgressStage,
+  DocumentStageStatus,
+} from "@constants/document-progress.constants";
 import { MAX_NORMALIZED_BYTES } from "@constants/extraction.constants";
 import { normalizedDocumentSchema } from "@models/extraction.model";
 import {
@@ -42,11 +46,16 @@ const createPolicyChunkProcessingService = ({
     jobId,
     attempt,
     maxAttempts,
+    progress,
   }: ChunkProcessInput) => {
     const parsed = policyChunkJobSchema.safeParse(input);
     if (!parsed.success || policyChunkJobId(parsed.data) !== jobId)
       throw new UnrecoverableError(INELIGIBLE.code);
     const payload = parsed.data;
+    const progressPayload = {
+      tenantId: payload.tenantId,
+      documentId: payload.documentId,
+    };
     const token = uuid();
     const startedAt = Date.now();
     try {
@@ -57,6 +66,13 @@ const createPolicyChunkProcessingService = ({
       const source = await repository.begin({ payload, token, attempt });
       if (!source)
         return { status: ChunkRunStatus.CHUNKED, alreadyProcessed: true };
+      await progress?.update({
+        payload: progressPayload,
+        update: {
+          stage: DocumentProgressStage.CHUNKING,
+          status: DocumentStageStatus.PROCESSING,
+        },
+      });
       const { extraction, run } = source;
       if (
         extraction.storageNamespace !== storage.namespace ||
@@ -107,6 +123,20 @@ const createPolicyChunkProcessingService = ({
         tokenizerVersion: tokens.version,
         pageCount: document.pages.length,
       });
+      await progress?.update({
+        payload: progressPayload,
+        update: {
+          stage: DocumentProgressStage.CHUNKING,
+          status: DocumentStageStatus.COMPLETED,
+        },
+      });
+      await progress?.update({
+        payload: progressPayload,
+        update: {
+          stage: DocumentProgressStage.COMPLETED,
+          status: DocumentStageStatus.COMPLETED,
+        },
+      });
       logger.info("policy_chunking", {
         tenantId: payload.tenantId,
         documentId: payload.documentId,
@@ -121,12 +151,23 @@ const createPolicyChunkProcessingService = ({
       if (error instanceof AppError && error.code === STALE.code)
         throw new UnrecoverableError(STALE.code);
       const permanent = error instanceof AppError && error.status < 500;
+      const terminal = permanent || attempt >= maxAttempts;
       await repository.fail({
         payload,
         token,
         attempt,
-        terminal: permanent || attempt >= maxAttempts,
+        terminal,
         code: permanent ? error.code : UNAVAILABLE.code,
+      });
+      await progress?.update({
+        payload: progressPayload,
+        update: {
+          stage: DocumentProgressStage.CHUNKING,
+          status: terminal
+            ? DocumentStageStatus.FAILED
+            : DocumentStageStatus.PROCESSING,
+          errorCode: error instanceof AppError ? error.code : "CHUNKING_FAILED",
+        },
       });
       if (permanent) throw new UnrecoverableError(error.code);
       throw new Error(UNAVAILABLE.code, { cause: error });

@@ -22,6 +22,7 @@ const createPolicyDocumentProcessor = (
     jobId,
     attempt,
     maxAttempts,
+    progress,
   }: PolicyProcessorInput) => {
     const parsed = policyDocumentJobSchema.safeParse(payload);
     if (!parsed.success || policyDocumentJobId(parsed.data) !== jobId)
@@ -32,6 +33,7 @@ const createPolicyDocumentProcessor = (
         jobId,
         attempt,
         maxAttempts,
+        progress,
       });
       return result;
     } catch (error) {

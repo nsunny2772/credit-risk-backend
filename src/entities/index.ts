@@ -1,3 +1,4 @@
+import { DocumentProgressStageEntity } from "@src/entities/documentProgressStage.entity";
 import { DocumentRemovalEntity } from "@src/entities/documentRemoval.entity";
 import { PolicyMetadataEntity } from "@src/entities/policyMetadata.entity";
 import { AssessmentReportEntity } from "@src/entities/assessmentReport.entity";
@@ -23,6 +24,7 @@ import { AuditEntity } from "@src/entities/audit.entity";
 import { PolicyChunkEntity } from "@src/entities/policyChunk.entity";
 
 export const underwritingEntities = [
+  DocumentProgressStageEntity,
   DocumentRemovalEntity,
   PolicyMetadataEntity,
   AssessmentReportEntity,
