@@ -2,6 +2,11 @@ import { UnrecoverableError, Worker } from "bullmq";
 
 import { loadConfig } from "@config";
 import { createDatabase } from "@connection/database";
+import { BACKGROUND_JOBS } from "@constants/background-job.constants";
+import {
+  createBackgroundJobFailures,
+  enqueueOrRetryBackgroundJob,
+} from "@services/background-job-failures.service";
 import { POLICY_QUEUE } from "@constants/policy-queue.constants";
 import createDocumentRepository from "@repositories/document.repository";
 import { createPolicyProcessingService } from "@services/policy-processing.service";
@@ -28,6 +33,13 @@ const service = createPolicyProcessingService(
   config.s3BucketName,
   config.awsRegion,
 );
+const failures = createBackgroundJobFailures({
+  queue,
+  streamKey: "{" + queue.qualifiedName + "}:dlq",
+  referenceId: (data) => data.documentId,
+  alert: (failure) =>
+    logger.error("Background job dead-lettered", { ...failure }),
+});
 const worker = new Worker<PolicyInspectionJob>(
   POLICY_QUEUE.NAME,
   async (job) => {
@@ -44,7 +56,7 @@ const worker = new Worker<PolicyInspectionJob>(
         });
     } catch (error) {
       if (error instanceof InvalidPolicyPdfError)
-        throw new UnrecoverableError(error.message);
+        throw new UnrecoverableError(BACKGROUND_JOBS.PERMANENT_FAILURE);
       throw new Error("Policy processing failed", { cause: error });
     }
   },
@@ -57,23 +69,32 @@ const worker = new Worker<PolicyInspectionJob>(
 worker.on("error", () =>
   logger.warn("Policy worker connection or runtime error"),
 );
-worker.on("failed", (job) =>
-  logger.warn("Policy inspection job failed", {
+worker.on("failed", (job) => {
+  logger.warn("Policy inspection attempt failed", {
     documentId: job?.data.documentId,
-  }),
-);
+  });
+  if (job?.id)
+    void failures.record(job.id).catch(() =>
+      logger.error("Background dead-letter recording failed", {
+        jobId: job.id,
+      }),
+    );
+});
 let recovering = false;
 let stopping = false;
 const recover = async () => {
   if (recovering || stopping) return;
   recovering = true;
   try {
+    await failures.recover();
     const documents = await service.findRecoverable();
     for (const document of documents) {
-      await queue.add(
-        POLICY_QUEUE.INSPECT_JOB,
-        { documentId: document.id },
-        { jobId: document.id },
+      await enqueueOrRetryBackgroundJob(queue, document.id, () =>
+        queue.add(
+          POLICY_QUEUE.INSPECT_JOB,
+          { documentId: document.id },
+          { jobId: document.id },
+        ),
       );
     }
   } catch {

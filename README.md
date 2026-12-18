@@ -92,6 +92,14 @@ MuPDF.js is available under AGPL or a commercial license. Review [Artifex licens
 
 The API currently has no login. Restrict access to upload endpoints before exposing them publicly. Never log or share presigned URLs.
 
+## Background job failures
+
+The worker retries transient failures up to three attempts with exponential backoff. Permanent failures and exhausted retries are recorded in a bounded Redis stream, `{credit_risk:policy-processing}:dlq`. The stream contains identifiers, category, attempt count and timestamp only. Failed BullMQ jobs are retained for up to seven days or 10,000 jobs, subject to BullMQ's lazy cleanup.
+
+A structured error log is emitted when a new dead letter is recorded. Connect your log monitoring to alert an operator if external notifications are required. The worker also scans retained failed jobs to recover missed dead-letter writes.
+
+To retry a failed policy inspection, call `POST /api/documents/policy/:documentId/retry`. The response includes whether the job was queued immediately. If Redis is temporarily unavailable, the worker's pending-document scan can enqueue it when connectivity returns. Only failed inspection-stage documents can be retried.
+
 ## API
 
 All business routes are under `/api` and require no authentication.

@@ -11,6 +11,10 @@ export const DOCUMENT_ERRORS = {
     code: "DOCUMENT_NOT_FOUND",
     message: "Document not found",
   },
+  DOCUMENT_NOT_RETRYABLE: {
+    code: "DOCUMENT_NOT_RETRYABLE",
+    message: "Only failed document inspections can be retried",
+  },
   UPLOAD_NOT_READY: {
     code: "UPLOAD_NOT_READY",
     message: "The uploaded file could not be verified",

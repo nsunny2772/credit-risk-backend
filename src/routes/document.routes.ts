@@ -28,6 +28,7 @@ const createDocumentRoutes = (
     "/documents/:type/:documentId/complete",
     controller.completeDocumentUpload,
   );
+  router.post("/documents/:type/:documentId/retry", controller.retryDocument);
   return router;
 };
 
