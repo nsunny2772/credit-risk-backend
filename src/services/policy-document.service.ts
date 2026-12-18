@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { IsNull, Not } from "typeorm";
 
+import { POLICY_EXTRACTION } from "@constants/policy-extraction.constants";
 import { POLICY_QUEUE } from "@constants/policy-queue.constants";
 import { DOCUMENT_ERRORS } from "@constants/document-errors.constants";
 import {
@@ -185,7 +186,7 @@ const createPolicyDocumentService = (
       const { code, message } = DOCUMENT_ERRORS.INVALID_DOCUMENT_ID;
       throwError(400, code, message);
     }
-    const resumeExtraction = await repository.transaction(async (manager) => {
+    const resumeStep = await repository.transaction(async (manager) => {
       const document = await repository.findOne({
         manager,
         entity: PolicyDocument,
@@ -206,23 +207,29 @@ const createPolicyDocumentService = (
           PolicyProcessingStep.VALIDATION,
           PolicyProcessingStep.INSPECTION,
           PolicyProcessingStep.EXTRACTION,
+          PolicyProcessingStep.ASSEMBLY,
         ].includes(document.currentStep)
       ) {
         const { code, message } = DOCUMENT_ERRORS.DOCUMENT_NOT_RETRYABLE;
         throwError(409, code, message);
       }
-      const resumeExtraction =
-        document.currentStep === PolicyProcessingStep.EXTRACTION;
+      const resumeStep =
+        document.currentStep === PolicyProcessingStep.EXTRACTION ||
+        document.currentStep === PolicyProcessingStep.ASSEMBLY
+          ? document.currentStep
+          : null;
       document.processStatus = PolicyProcessingStatus.PENDING;
-      document.currentStep = resumeExtraction
-        ? PolicyProcessingStep.EXTRACTION
-        : null;
-      document.progressPercentage = resumeExtraction
-        ? POLICY_QUEUE.INSPECTION_PROGRESS_MAX
-        : 0;
-      document.processedPages = resumeExtraction
-        ? (document.pageCount ?? 0)
-        : 0;
+      document.currentStep = resumeStep;
+      document.progressPercentage =
+        resumeStep === PolicyProcessingStep.ASSEMBLY
+          ? POLICY_EXTRACTION.PROGRESS_END
+          : resumeStep === PolicyProcessingStep.EXTRACTION
+            ? POLICY_QUEUE.INSPECTION_PROGRESS_MAX
+            : 0;
+      document.processedPages =
+        resumeStep === PolicyProcessingStep.EXTRACTION
+          ? (document.pageCount ?? 0)
+          : 0;
       document.processingStartedAt = null;
       document.processingCompletedAt = null;
       document.processingError = null;
@@ -231,9 +238,9 @@ const createPolicyDocumentService = (
         entity: PolicyDocument,
         data: document,
       });
-      return resumeExtraction;
+      return resumeStep;
     });
-    const queued = resumeExtraction
+    const queued = resumeStep
       ? false
       : await enqueuePolicyInspection(redisUrl, documentId);
     return {

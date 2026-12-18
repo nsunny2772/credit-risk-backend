@@ -1,15 +1,29 @@
 import { createHash } from "node:crypto";
 
 import {
+  AbortMultipartUploadCommand,
+  CompleteMultipartUploadCommand,
+  CreateMultipartUploadCommand,
   GetObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
+  UploadPartCommand,
 } from "@aws-sdk/client-s3";
 import { z } from "zod";
 
+import {
+  POLICY_ASSEMBLY,
+  POLICY_ASSEMBLY_ERRORS,
+} from "@constants/policy-assembly.constants";
+import { POLICY_EXTRACTION } from "@constants/policy-extraction.constants";
+import { InvalidPolicyAssemblyError } from "@utils/policy-assembly-error";
 import { POLICY_CLASSIFICATION } from "@constants/policy-classification.constants";
 import { POLICY_PROCESSING_ERRORS } from "@constants/policy-queue.constants";
+import type {
+  PolicyAssemblyOutputInput,
+  PolicyAssemblyReport,
+} from "@src/types/policy-assembly.types";
 import type { SavePolicyManifestInput } from "@src/types/policy-classification.types";
 import type { PolicyInspectionManifest } from "@src/types/policy-classification.types";
 import type {
@@ -23,6 +37,12 @@ const manifestSchema = z.object({
   documentId: z.string(),
   sourceSha256: z.string(),
   pageCount: z.number().int().positive(),
+  pages: z.array(
+    z.object({
+      page: z.number().int().positive(),
+      labels: z.array(z.string()),
+    }),
+  ),
   ranges: z.array(
     z.object({
       firstPage: z.number().int().positive(),
@@ -182,5 +202,192 @@ export const savePolicyRange = async (
     region,
     key,
     body: JSON.stringify(result),
+  });
+};
+
+const rangeResultSchema = z.object({
+  schemaVersion: z.number().int(),
+  documentId: z.string(),
+  sourceSha256: z.string(),
+  rangeIndex: z.number().int().nonnegative(),
+  coreRange: z.object({
+    firstPage: z.number().int().positive(),
+    lastPage: z.number().int().positive(),
+  }),
+  pages: z.array(
+    z.object({
+      page: z.number().int().positive(),
+      core: z.boolean(),
+      text: z.string(),
+      blocks: z.array(
+        z
+          .object({
+            type: z.string(),
+            lines: z
+              .array(
+                z
+                  .object({ x: z.number(), y: z.number(), text: z.string() })
+                  .passthrough(),
+              )
+              .optional(),
+          })
+          .passthrough(),
+      ),
+    }),
+  ),
+});
+
+export const readPolicyRange = async (
+  { bucket, region, sourceKey, sourceSha256 }: PolicyRangeArtifactsInput,
+  index: number,
+) => {
+  const client = new S3Client({ region });
+  try {
+    const result = await client.send(
+      new GetObjectCommand({
+        Bucket: bucket,
+        Key: rangeKey(sourceKey, sourceSha256, index),
+      }),
+    );
+    if (
+      !result.Body ||
+      !result.ContentLength ||
+      result.ContentLength > POLICY_EXTRACTION.MAX_RESULT_BYTES + 1024 * 1024
+    )
+      throw new InvalidPolicyAssemblyError(
+        POLICY_ASSEMBLY_ERRORS.INVALID_RANGE,
+      );
+    const parsed = rangeResultSchema.safeParse(
+      JSON.parse(await result.Body.transformToString()),
+    );
+    if (!parsed.success)
+      throw new InvalidPolicyAssemblyError(
+        POLICY_ASSEMBLY_ERRORS.INVALID_RANGE,
+      );
+    return parsed.data;
+  } finally {
+    client.destroy();
+  }
+};
+
+export const saveAssembledPolicy = async ({
+  bucket,
+  region,
+  key,
+  pages,
+}: PolicyAssemblyOutputInput) => {
+  const client = new S3Client({ region });
+  const hash = createHash("sha256");
+  let uploadId: string | undefined;
+  let completed = false;
+  try {
+    const upload = await client.send(
+      new CreateMultipartUploadCommand({
+        Bucket: bucket,
+        Key: key,
+        ContentType: "application/x-ndjson",
+        ChecksumAlgorithm: "SHA256",
+      }),
+    );
+    uploadId = upload.UploadId;
+    if (!uploadId) throw new Error(POLICY_PROCESSING_ERRORS.PROCESSING_FAILED);
+    const parts: {
+      PartNumber: number;
+      ETag: string;
+      ChecksumSHA256: string;
+    }[] = [];
+    let pending: Buffer[] = [];
+    let pendingBytes = 0;
+    const uploadPart = async (body: Buffer) => {
+      const partNumber = parts.length + 1;
+      if (partNumber > POLICY_ASSEMBLY.MAX_PARTS)
+        throw new Error(POLICY_PROCESSING_ERRORS.PROCESSING_FAILED);
+      const part = await client.send(
+        new UploadPartCommand({
+          Bucket: bucket,
+          Key: key,
+          UploadId: uploadId,
+          PartNumber: partNumber,
+          Body: body,
+          ChecksumAlgorithm: "SHA256",
+        }),
+      );
+      if (!part.ETag || !part.ChecksumSHA256)
+        throw new Error(POLICY_PROCESSING_ERRORS.PROCESSING_FAILED);
+      parts.push({
+        PartNumber: partNumber,
+        ETag: part.ETag,
+        ChecksumSHA256: part.ChecksumSHA256,
+      });
+    };
+    for await (const page of pages) {
+      hash.update(page);
+      pending.push(page);
+      pendingBytes += page.length;
+      if (pendingBytes >= POLICY_ASSEMBLY.PART_BYTES) {
+        const buffer = Buffer.concat(pending, pendingBytes);
+        let offset = 0;
+        while (buffer.length - offset >= POLICY_ASSEMBLY.PART_BYTES) {
+          await uploadPart(
+            buffer.subarray(offset, offset + POLICY_ASSEMBLY.PART_BYTES),
+          );
+          offset += POLICY_ASSEMBLY.PART_BYTES;
+        }
+        pending = offset < buffer.length ? [buffer.subarray(offset)] : [];
+        pendingBytes = buffer.length - offset;
+      }
+    }
+    if (pendingBytes) await uploadPart(Buffer.concat(pending, pendingBytes));
+    const sha256 = hash.digest("hex");
+    try {
+      await client.send(
+        new CompleteMultipartUploadCommand({
+          Bucket: bucket,
+          Key: key,
+          UploadId: uploadId,
+          MultipartUpload: { Parts: parts },
+          IfNoneMatch: "*",
+        }),
+      );
+      completed = true;
+    } catch (error) {
+      if (!(error instanceof Error) || error.name !== "PreconditionFailed")
+        throw error;
+      const existing = await client.send(
+        new GetObjectCommand({ Bucket: bucket, Key: key }),
+      );
+      const existingHash = createHash("sha256");
+      if (!existing.Body) throw error;
+      for await (const chunk of existing.Body as AsyncIterable<Uint8Array>)
+        existingHash.update(chunk);
+      if (existingHash.digest("hex") !== sha256) throw error;
+    }
+    return sha256;
+  } finally {
+    if (uploadId && !completed) {
+      await client
+        .send(
+          new AbortMultipartUploadCommand({
+            Bucket: bucket,
+            Key: key,
+            UploadId: uploadId,
+          }),
+        )
+        .catch(() => undefined);
+    }
+    client.destroy();
+  }
+};
+
+export const savePolicyAssemblyReport = async (
+  { bucket, region, sourceKey, sourceSha256 }: PolicyRangeArtifactsInput,
+  report: PolicyAssemblyReport,
+) => {
+  const key = directory(sourceKey) + "assembly-v1-" + sourceSha256 + ".json";
+  await savePolicyArtifact({
+    bucket,
+    region,
+    key,
+    body: JSON.stringify(report),
   });
 };
