@@ -10,10 +10,12 @@ import { z } from "zod";
 
 import { POLICY_CLASSIFICATION } from "@constants/policy-classification.constants";
 import { POLICY_PROCESSING_ERRORS } from "@constants/policy-queue.constants";
+import type { SavePolicyManifestInput } from "@src/types/policy-classification.types";
 import type { PolicyInspectionManifest } from "@src/types/policy-classification.types";
 import type {
   PolicyRangeArtifactsInput,
   PolicyRangeResult,
+  SavePolicyArtifactInput,
 } from "@src/types/policy-extraction.types";
 
 const manifestSchema = z.object({
@@ -113,14 +115,14 @@ export const listCompletedPolicyRanges = async ({
   }
 };
 
-export const savePolicyRange = async (
-  { bucket, region, sourceKey, sourceSha256 }: PolicyRangeArtifactsInput,
-  result: PolicyRangeResult,
-) => {
+const savePolicyArtifact = async ({
+  bucket,
+  region,
+  key,
+  body,
+}: SavePolicyArtifactInput) => {
   const client = new S3Client({ region });
-  const body = JSON.stringify(result);
   const checksum = createHash("sha256").update(body).digest("base64");
-  const key = rangeKey(sourceKey, sourceSha256, result.rangeIndex);
   try {
     try {
       await client.send(
@@ -134,7 +136,7 @@ export const savePolicyRange = async (
         }),
       );
     } catch (error) {
-      if (!(error instanceof Error && error.name === "PreconditionFailed"))
+      if (!(error instanceof Error) || error.name !== "PreconditionFailed")
         throw error;
       const existing = await client.send(
         new GetObjectCommand({ Bucket: bucket, Key: key }),
@@ -151,4 +153,34 @@ export const savePolicyRange = async (
   } finally {
     client.destroy();
   }
+};
+
+export const savePolicyManifest = async ({
+  bucket,
+  region,
+  sourceKey,
+  manifest,
+}: SavePolicyManifestInput) => {
+  const key =
+    directory(sourceKey) + "inspection-v1-" + manifest.sourceSha256 + ".json";
+  await savePolicyArtifact({
+    bucket,
+    region,
+    key,
+    body: JSON.stringify(manifest),
+  });
+  return key;
+};
+
+export const savePolicyRange = async (
+  { bucket, region, sourceKey, sourceSha256 }: PolicyRangeArtifactsInput,
+  result: PolicyRangeResult,
+) => {
+  const key = rangeKey(sourceKey, sourceSha256, result.rangeIndex);
+  await savePolicyArtifact({
+    bucket,
+    region,
+    key,
+    body: JSON.stringify(result),
+  });
 };

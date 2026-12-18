@@ -12,13 +12,13 @@ import {
 } from "@constants/policy-queue.constants";
 import { PolicyDocument } from "@models/policy-document.model";
 import type { DocumentRepository } from "@repositories/document.repository";
-import { extractPolicyRange } from "@services/pdf-range.service";
+import { extractPolicyRange } from "@services/pdf-inspection.service";
 import {
   listCompletedPolicyRanges,
   readPolicyInspectionManifest,
   savePolicyRange,
   validatePolicyRanges,
-} from "@services/policy-range-artifacts.service";
+} from "@services/policy-artifacts.service";
 import { readPolicySource } from "@services/policy-source.service";
 import type { PolicyRangeJob } from "@src/types/policy-extraction.types";
 

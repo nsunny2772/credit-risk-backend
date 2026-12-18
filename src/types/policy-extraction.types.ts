@@ -35,3 +35,10 @@ export interface PolicyRangeArtifactsInput {
   sourceKey: string;
   sourceSha256: string;
 }
+
+export interface SavePolicyArtifactInput {
+  bucket: string;
+  region: string;
+  key: string;
+  body: string;
+}

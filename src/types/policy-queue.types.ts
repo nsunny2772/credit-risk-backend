@@ -42,3 +42,8 @@ export interface PdfInspectionInput {
   content: Buffer;
   onProgress: (progress: PdfInspectionProgress) => Promise<void>;
 }
+
+export interface PdfWorkerInput {
+  workerFile: string;
+  data: unknown;
+}
