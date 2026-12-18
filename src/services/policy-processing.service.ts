@@ -8,12 +8,15 @@ import {
   POLICY_PROCESSING_ERRORS,
   POLICY_QUEUE,
 } from "@constants/policy-queue.constants";
+import { POLICY_CLASSIFICATION } from "@constants/policy-classification.constants";
 import { PolicyDocument } from "@models/policy-document.model";
 import type { DocumentRepository } from "@repositories/document.repository";
 import {
   inspectPolicyPdf,
   InvalidPolicyPdfError,
 } from "@services/pdf-inspection.service";
+import { partitionPolicyPages } from "@services/policy-classification.service";
+import { savePolicyManifest } from "@services/policy-manifest.service";
 import { readPolicySource } from "@services/policy-source.service";
 
 export const createPolicyProcessingService = (
@@ -119,6 +122,20 @@ export const createPolicyProcessingService = (
                 pageCount,
             ),
           });
+        },
+      });
+      const ranges = partitionPolicyPages(result.pageCount);
+      await savePolicyManifest({
+        bucket,
+        region,
+        sourceKey: document.storageKey,
+        manifest: {
+          schemaVersion: POLICY_CLASSIFICATION.MANIFEST_VERSION,
+          documentId: id,
+          sourceSha256: document.sha256,
+          pageCount: result.pageCount,
+          pages: result.pages,
+          ranges,
         },
       });
       await update(id, {

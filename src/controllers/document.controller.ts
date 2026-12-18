@@ -30,7 +30,19 @@ const createDocumentController = (service: DocumentService) => {
     });
     response.status(200).json(result);
   };
-  return { listDocuments, uploadDocument, completeDocumentUpload };
+  const retryDocument = async (
+    request: Request<{ type: string; documentId: string }>,
+    response: Response,
+  ) => {
+    const result = await service.retryDocument(request.params);
+    response.status(202).json(result);
+  };
+  return {
+    listDocuments,
+    uploadDocument,
+    completeDocumentUpload,
+    retryDocument,
+  };
 };
 
 export default createDocumentController;

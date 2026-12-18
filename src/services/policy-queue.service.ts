@@ -1,5 +1,7 @@
 import { Queue } from "bullmq";
 
+import { BACKGROUND_JOBS } from "@constants/background-job.constants";
+import { enqueueOrRetryBackgroundJob } from "@services/background-job-failures.service";
 import { POLICY_QUEUE } from "@constants/policy-queue.constants";
 import type { PolicyInspectionJob } from "@src/types/policy-queue.types";
 
@@ -29,7 +31,10 @@ export const createPolicyQueue = (redisUrl: string) => {
       attempts: POLICY_QUEUE.ATTEMPTS,
       backoff: { type: "exponential", delay: POLICY_QUEUE.RETRY_DELAY_MS },
       removeOnComplete: true,
-      removeOnFail: true,
+      removeOnFail: {
+        age: BACKGROUND_JOBS.FAILED_RETENTION_SECONDS,
+        count: BACKGROUND_JOBS.FAILED_RETENTION_COUNT,
+      },
     },
   });
   queue.on("error", () => undefined);
@@ -46,10 +51,12 @@ export const enqueuePolicyInspection = async (
     let timeout: NodeJS.Timeout | undefined;
     try {
       await Promise.race([
-        publisher.add(
-          POLICY_QUEUE.INSPECT_JOB,
-          { documentId },
-          { jobId: documentId },
+        enqueueOrRetryBackgroundJob(publisher, documentId, () =>
+          publisher!.add(
+            POLICY_QUEUE.INSPECT_JOB,
+            { documentId },
+            { jobId: documentId },
+          ),
         ),
         new Promise<never>((_, reject) => {
           timeout = setTimeout(

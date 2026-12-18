@@ -86,11 +86,19 @@ npm run dev
 npm run dev:worker
 ```
 
-For a compiled deployment, run `npm run build` and `npm run worker:policy` alongside the API. Completed uploads are queued under `credit_risk:policy-processing`. The worker verifies the source, inspects pages and records progress in `policy_documents`. A periodic database scan recovers pending inspections if publishing failed. The next extraction stage remains pending.
+For a compiled deployment, run `npm run build` and `npm run worker:policy` alongside the API. Completed uploads are queued under `credit_risk:policy-processing`. The worker verifies the source, inspects pages and records progress in `policy_documents`. A periodic database scan recovers pending inspections if publishing failed. The worker also writes a versioned S3 inspection manifest alongside the original PDF, containing page labels and contiguous ranges of up to 50 pages. Table and layout labels are heuristics. The next extraction stage remains pending.
 
 MuPDF.js is available under AGPL or a commercial license. Review [Artifex licensing](https://artifex.com/licensing) before distributing or deploying it.
 
 The API currently has no login. Restrict access to upload endpoints before exposing them publicly. Never log or share presigned URLs.
+
+## Background job failures
+
+The worker retries transient failures up to three attempts with exponential backoff. Permanent failures and exhausted retries are recorded in a bounded Redis stream, `{credit_risk:policy-processing}:dlq`. The stream contains identifiers, category, attempt count and timestamp only. Failed BullMQ jobs are retained for up to seven days or 10,000 jobs, subject to BullMQ's lazy cleanup.
+
+A structured error log is emitted when a new dead letter is recorded. Connect your log monitoring to alert an operator if external notifications are required. The worker also scans retained failed jobs to recover missed dead-letter writes.
+
+To retry a failed policy inspection, call `POST /api/documents/policy/:documentId/retry`. The response includes whether the job was queued immediately. If Redis is temporarily unavailable, the worker's pending-document scan can enqueue it when connectivity returns. Only failed inspection-stage documents can be retried.
 
 ## API
 

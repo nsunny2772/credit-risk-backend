@@ -41,7 +41,25 @@ const createDocumentService = (policyService: PolicyDocumentService) => {
       }
     }
   };
-  return { listDocuments, uploadDocument, completeDocumentUpload };
+  const retryDocument = async ({
+    type,
+    documentId,
+  }: CompleteDocumentUploadInput) => {
+    switch (type) {
+      case DocumentType.POLICY:
+        return policyService.retryPolicyDocument(documentId);
+      default: {
+        const { code, message } = DOCUMENT_ERRORS.UNSUPPORTED_DOCUMENT_TYPE;
+        throwError(400, code, message);
+      }
+    }
+  };
+  return {
+    listDocuments,
+    uploadDocument,
+    completeDocumentUpload,
+    retryDocument,
+  };
 };
 
 export type DocumentService = ReturnType<typeof createDocumentService>;

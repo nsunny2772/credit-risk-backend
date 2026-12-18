@@ -3,7 +3,10 @@ import { randomUUID } from "node:crypto";
 import { IsNull, Not } from "typeorm";
 
 import { DOCUMENT_ERRORS } from "@constants/document-errors.constants";
-import { PolicyProcessingStatus } from "@constants/policy-processing.constants";
+import {
+  PolicyProcessingStatus,
+  PolicyProcessingStep,
+} from "@constants/policy-processing.constants";
 import { PolicyDocument } from "@models/policy-document.model";
 import { enqueuePolicyInspection } from "@services/policy-queue.service";
 import type { DocumentRepository } from "@repositories/document.repository";
@@ -176,10 +179,62 @@ const createPolicyDocumentService = (
     };
   };
 
+  const retryPolicyDocument = async (documentId: string) => {
+    if (!documentIdSchema.safeParse(documentId).success) {
+      const { code, message } = DOCUMENT_ERRORS.INVALID_DOCUMENT_ID;
+      throwError(400, code, message);
+    }
+    await repository.transaction(async (manager) => {
+      const document = await repository.findOne({
+        manager,
+        entity: PolicyDocument,
+        options: {
+          where: { id: documentId },
+          lock: { mode: "pessimistic_write" },
+        },
+      });
+      if (!document) {
+        const { code, message } = DOCUMENT_ERRORS.DOCUMENT_NOT_FOUND;
+        throwError(404, code, message);
+      }
+      if (
+        !document.uploadedAt ||
+        document.processStatus !== PolicyProcessingStatus.FAILED ||
+        !document.currentStep ||
+        ![
+          PolicyProcessingStep.VALIDATION,
+          PolicyProcessingStep.INSPECTION,
+        ].includes(document.currentStep)
+      ) {
+        const { code, message } = DOCUMENT_ERRORS.DOCUMENT_NOT_RETRYABLE;
+        throwError(409, code, message);
+      }
+      document.processStatus = PolicyProcessingStatus.PENDING;
+      document.currentStep = null;
+      document.progressPercentage = 0;
+      document.processedPages = 0;
+      document.processingStartedAt = null;
+      document.processingCompletedAt = null;
+      document.processingError = null;
+      await repository.save({
+        manager,
+        entity: PolicyDocument,
+        data: document,
+      });
+    });
+    const queued = await enqueuePolicyInspection(redisUrl, documentId);
+    return {
+      documentId,
+      processStatus: PolicyProcessingStatus.PENDING,
+      queued,
+    };
+  };
+
   return {
     listPolicyDocuments,
     uploadPolicyDocument,
     completePolicyDocumentUpload,
+    retryPolicyDocument,
   };
 };
 
