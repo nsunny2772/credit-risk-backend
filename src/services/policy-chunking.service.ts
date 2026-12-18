@@ -26,8 +26,8 @@ import type { PolicyAssemblyJob } from "@src/types/policy-assembly.types";
 import { InvalidPolicyChunkingError } from "@utils/policy-chunking-error";
 
 const splitter = new RecursiveCharacterTextSplitter({
-  chunkSize: POLICY_CHUNKING.CHUNK_SIZE,
-  chunkOverlap: POLICY_CHUNKING.CHUNK_OVERLAP,
+  chunkSize: POLICY_CHUNKING.FALLBACK_CHUNK_SIZE,
+  chunkOverlap: POLICY_CHUNKING.FALLBACK_OVERLAP,
   separators: ["\n\n", "\n", ". ", " ", ""],
   keepSeparator: true,
 });
@@ -50,79 +50,34 @@ const createChunkStream = async function* ({
   let buffer = "";
   let spans: PolicyChunkSpan[] = [];
   let section: string | null = null;
-  let lastEmittedEnd = 0;
-  let lastEmittedStart = -1;
   let checkedReport = false;
-  async function* flush(final: boolean) {
-    if (!buffer.trim()) return;
-    const chunks = await splitter.splitText(buffer);
-    let previousStart = -1;
-    let previousEnd = 0;
-    let retain = 0;
-    for (let index = 0; index < chunks.length; index++) {
-      const text = chunks[index];
-      if (!text) continue;
-      const start = buffer.indexOf(text, previousStart + 1);
-      if (start < 0 || buffer.slice(previousEnd, start).trim())
-        throw new InvalidPolicyChunkingError(
-          POLICY_CHUNKING_ERRORS.INVALID_CHUNKS,
-        );
-      const end = start + text.length;
-      previousStart = start;
-      previousEnd = end;
-      if (!final && index === chunks.length - 1) {
-        retain = start;
-        break;
-      }
-      if (start <= lastEmittedStart || end <= lastEmittedEnd) continue;
-      const covered = spans.filter(
-        (span) => span.start < end && span.end > start,
-      );
-      const first = covered[0];
-      const last = covered[covered.length - 1];
-      if (!first || !last)
-        throw new InvalidPolicyChunkingError(
-          POLICY_CHUNKING_ERRORS.INVALID_CHUNKS,
-        );
-      const chunk: PolicyChunk = {
-        chunkIndex: counts.chunks++,
-        documentId,
-        sourceSha256,
-        pageStart: first.page,
-        pageEnd: last.page,
-        section,
-        text,
-      };
-      lastEmittedStart = start;
-      lastEmittedEnd = end;
-      yield Buffer.from(JSON.stringify(chunk) + "\n");
-    }
-    if (final && buffer.slice(previousEnd).trim())
+
+  const encode = (text: string, pageStart: number, pageEnd: number) => {
+    const chunk: PolicyChunk = {
+      chunkIndex: counts.chunks++,
+      documentId,
+      sourceSha256,
+      pageStart,
+      pageEnd,
+      section,
+      text,
+    };
+    return Buffer.from(JSON.stringify(chunk) + "\n");
+  };
+
+  function* flush() {
+    if (!buffer) return;
+    const first = spans[0];
+    const last = spans[spans.length - 1];
+    if (!first || !last)
       throw new InvalidPolicyChunkingError(
         POLICY_CHUNKING_ERRORS.INVALID_CHUNKS,
       );
-    if (final) {
-      buffer = "";
-      spans = [];
-      lastEmittedStart = -1;
-      lastEmittedEnd = 0;
-    } else {
-      if (retain <= 0)
-        throw new InvalidPolicyChunkingError(
-          POLICY_CHUNKING_ERRORS.INVALID_CHUNKS,
-        );
-      buffer = buffer.slice(retain);
-      spans = spans
-        .filter((span) => span.end > retain)
-        .map((span) => ({
-          ...span,
-          start: Math.max(0, span.start - retain),
-          end: span.end - retain,
-        }));
-      lastEmittedStart -= retain;
-      lastEmittedEnd = Math.max(0, lastEmittedEnd - retain);
-    }
+    yield encode(buffer, first.page, last.page);
+    buffer = "";
+    spans = [];
   }
+
   for await (const { page, report } of source) {
     if (!checkedReport) {
       if (report.documentId !== documentId || report.pageCount !== pageCount)
@@ -146,30 +101,51 @@ const createChunkStream = async function* ({
             .split(/\n\s*\n/)
             .map((part) => part.trim())
             .filter(Boolean);
+
     for (const paragraph of paragraphs) {
-      if (isHeading(paragraph.split("\n")[0] ?? "")) {
-        yield* flush(true);
-        section = (paragraph.split("\n")[0] ?? "").trim();
+      const firstLine = paragraph.split("\n")[0] ?? "";
+      if (isHeading(firstLine)) {
+        yield* flush();
+        section = firstLine.trim();
       }
-      // Bound memory even for a single unusually large PDF text block.
-      for (
-        let offset = 0;
-        offset < paragraph.length;
-        offset += POLICY_CHUNKING.WINDOW_SIZE / 2
-      ) {
-        const part = paragraph.slice(
-          offset,
-          offset + POLICY_CHUNKING.WINDOW_SIZE / 2,
-        );
-        const separator = buffer && offset === 0 ? "\n\n" : "";
-        const start = buffer.length + separator.length;
-        buffer += separator + part;
-        spans.push({ start, end: buffer.length, page: page.page });
-        if (buffer.length >= POLICY_CHUNKING.WINDOW_SIZE) yield* flush(false);
+
+      // Keep each extracted block intact when it fits. Only oversized blocks
+      // need the character splitter and overlap.
+      if (paragraph.length > POLICY_CHUNKING.MAX_SECTION_SIZE) {
+        yield* flush();
+        const pieces = await splitter.splitText(paragraph);
+        let previousStart = -1;
+        let previousEnd = 0;
+        for (const piece of pieces) {
+          const start = paragraph.indexOf(piece, previousStart + 1);
+          if (start < 0 || paragraph.slice(previousEnd, start).trim())
+            throw new InvalidPolicyChunkingError(
+              POLICY_CHUNKING_ERRORS.INVALID_CHUNKS,
+            );
+          previousStart = start;
+          previousEnd = start + piece.length;
+          yield encode(piece, page.page, page.page);
+        }
+        if (paragraph.slice(previousEnd).trim())
+          throw new InvalidPolicyChunkingError(
+            POLICY_CHUNKING_ERRORS.INVALID_CHUNKS,
+          );
+        continue;
       }
+
+      const separator = buffer ? "\n\n" : "";
+      if (
+        buffer.length + separator.length + paragraph.length >
+        POLICY_CHUNKING.MAX_SECTION_SIZE
+      )
+        yield* flush();
+      const prefix = buffer ? "\n\n" : "";
+      const start = buffer.length + prefix.length;
+      buffer += prefix + paragraph;
+      spans.push({ start, end: buffer.length, page: page.page });
     }
   }
-  yield* flush(true);
+  yield* flush();
   if (!checkedReport || !counts.chunks)
     throw new InvalidPolicyChunkingError(POLICY_CHUNKING_ERRORS.INVALID_CHUNKS);
 };
@@ -319,8 +295,9 @@ export const createPolicyChunkingService = ({
         sourceSha256: document.sha256,
         pageCount: document.pageCount,
         chunkCount: counts.chunks,
-        chunkSize: POLICY_CHUNKING.CHUNK_SIZE,
-        chunkOverlap: POLICY_CHUNKING.CHUNK_OVERLAP,
+        maxSectionSize: POLICY_CHUNKING.MAX_SECTION_SIZE,
+        fallbackChunkSize: POLICY_CHUNKING.FALLBACK_CHUNK_SIZE,
+        fallbackOverlap: POLICY_CHUNKING.FALLBACK_OVERLAP,
         artifactKey: key,
         artifactSha256: checksum,
       });

@@ -14,8 +14,9 @@ export interface PolicyChunkingReport {
   sourceSha256: string;
   pageCount: number;
   chunkCount: number;
-  chunkSize: number;
-  chunkOverlap: number;
+  maxSectionSize: number;
+  fallbackChunkSize: number;
+  fallbackOverlap: number;
   artifactKey: string;
   artifactSha256: string;
 }
