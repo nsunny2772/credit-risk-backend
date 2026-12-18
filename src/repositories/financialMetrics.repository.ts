@@ -13,7 +13,7 @@ import { FinancialMetricRunEntity } from "@src/entities/financialMetricRun.entit
 import { ApplicationEntity } from "@src/entities/application.entity";
 import { BorrowerExtractionEntity } from "@src/entities/borrowerExtraction.entity";
 import { DocumentEntity } from "@src/entities/document.entity";
-import createTenantService from "@services/tenant.service";
+import createSessionService from "@services/session.service";
 import { recordAuditEvent } from "@repositories/audit.repository";
 import type {
   FinancialMetricsDependencies,
@@ -28,10 +28,8 @@ const createFinancialMetricsRepository = ({
   database,
   storage,
 }: FinancialMetricsDependencies) => {
-  const tenants = createTenantService(database);
+  const sessions = createSessionService(database);
   const calculate = async ({
-    identity,
-    organizationId,
     id,
     calculation,
   }: CalculateMetricsInput) => {
@@ -40,16 +38,13 @@ const createFinancialMetricsRepository = ({
       const { code, message } = FINANCIAL_ERRORS.INVALID;
       throwError(400, code, message);
     }
-    const result = await tenants.authorized({
-      identity,
-      organizationId,
-      allowed: ["owner", "admin", "reviewer"],
+    const result = await sessions.run({
       run: async (db, actor) => {
         const manager = requireEntityManager(db);
         const application = await manager
           .getRepository(ApplicationEntity)
           .findOne({
-            where: { organizationId, id },
+            where: { id },
             lock: { mode: "pessimistic_read" },
           });
         if (!application) {
@@ -66,14 +61,12 @@ const createFinancialMetricsRepository = ({
             const document = await manager
               .getRepository(DocumentEntity)
               .findOneBy({
-                organizationId,
                 id: input.documentId,
                 applicationId: id,
               });
             const extraction = await manager
               .getRepository(BorrowerExtractionEntity)
               .findOneBy({
-                organizationId,
                 id: input.extractionId,
                 documentId: input.documentId,
                 status: BorrowerExtractionStatus.REVIEW_REQUIRED,
@@ -162,7 +155,6 @@ const createFinancialMetricsRepository = ({
         const runId = uuid();
         const computed = calculateFinancialMetrics(parsed.data);
         await manager.getRepository(FinancialMetricRunEntity).insert({
-          organizationId,
           id: runId,
           applicationId: id,
           applicationRevision: application.revision,
@@ -193,20 +185,13 @@ const createFinancialMetricsRepository = ({
     });
     return result;
   };
-  const list = async ({
-    identity,
-    organizationId,
-    id,
-  }: ApplicationSelectionInput) => {
-    const result = await tenants.authorized({
-      identity,
-      organizationId,
-      allowed: ["owner", "admin", "analyst", "reviewer"],
+  const list = async ({ id }: ApplicationSelectionInput) => {
+    const result = await sessions.run({
       run: async (db) => {
         const runs = await requireEntityManager(db)
           .getRepository(FinancialMetricRunEntity)
           .find({
-            where: { organizationId, applicationId: id },
+            where: { applicationId: id },
             order: { createdAt: "DESC", id: "DESC" },
             take: 20,
           });

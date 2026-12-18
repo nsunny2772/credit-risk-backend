@@ -12,8 +12,7 @@ import {
   DocumentStageStatus,
 } from "@constants/document-progress.constants";
 import { DocumentType } from "@models/document.model";
-import type { OrganizationRole } from "@models/underwriting.model";
-import createTenantService from "@services/tenant.service";
+import createSessionService from "@services/session.service";
 import type {
   DocumentProgressRepository,
   DocumentProgressRepositoryDependencies,
@@ -24,35 +23,22 @@ import { buildDocumentProgressSnapshot } from "@utils/document-progress";
 import { requireEntityManager } from "@utils/entity-manager";
 import { throwError } from "@utils/throw-error";
 
-const readRoles: OrganizationRole[] = [
-  "owner",
-  "admin",
-  "analyst",
-  "reviewer",
-  "viewer",
-];
-
 const createDocumentProgressRepository = ({
   database,
 }: DocumentProgressRepositoryDependencies): DocumentProgressRepository => {
-  const tenants = createTenantService(database);
+  const sessions = createSessionService(database);
   const inspect = async ({
     manager,
-    organizationId,
     documentId,
   }: {
     manager: ReturnType<typeof requireEntityManager>;
-    organizationId: string;
     documentId: string;
   }) => {
     const [document, removed] = await Promise.all([
-      manager.getRepository(DocumentEntity).findOneBy({
-        organizationId,
-        id: documentId,
-      }),
+      manager.getRepository(DocumentEntity).findOneBy({ id: documentId }),
       manager
         .getRepository(DocumentRemovalEntity)
-        .existsBy({ organizationId, documentId }),
+        .existsBy({ documentId }),
     ]);
     if (!document) {
       const { code, message } = DOCUMENT_ERRORS.DOCUMENT_NOT_FOUND;
@@ -70,23 +56,21 @@ const createDocumentProgressRepository = ({
   };
   const load = async ({
     manager,
-    organizationId,
     documentId,
   }: {
     manager: ReturnType<typeof requireEntityManager>;
-    organizationId: string;
     documentId: string;
   }) => {
     const [processing, metadata, stages] = await Promise.all([
       manager
         .getRepository(ProcessingEntity)
-        .findOneBy({ organizationId, documentId }),
+        .findOneBy({ documentId }),
       manager.getRepository(PolicyMetadataEntity).findOne({
-        where: { organizationId, documentId },
+        where: { documentId },
         order: { updatedAt: "DESC" },
       }),
       manager.getRepository(DocumentProgressStageEntity).find({
-        where: { organizationId, documentId },
+        where: { documentId },
       }),
     ]);
     return { processing, metadata, stages };
@@ -94,19 +78,15 @@ const createDocumentProgressRepository = ({
 
   const record = async (input: DocumentProgressUpdateInput) => {
     const { payload, update } = input;
-    const result = await tenants.session({
-      identity: { subject: "background-worker" },
-      organizationId: payload.tenantId,
+    const result = await sessions.run({
       run: async (db) => {
         const manager = requireEntityManager(db);
         const document = await inspect({
           manager,
-          organizationId: payload.tenantId,
           documentId: payload.documentId,
         });
         const stages = manager.getRepository(DocumentProgressStageEntity);
         const existing = await stages.findOneBy({
-          organizationId: payload.tenantId,
           documentId: payload.documentId,
           stage: update.stage,
         });
@@ -116,7 +96,6 @@ const createDocumentProgressRepository = ({
         );
         if (!existing) {
           await stages.insert({
-            organizationId: payload.tenantId,
             documentId: payload.documentId,
             stage: update.stage,
             status: update.status,
@@ -136,7 +115,6 @@ const createDocumentProgressRepository = ({
             return null;
           const result = await stages.update(
             {
-              organizationId: payload.tenantId,
               documentId: payload.documentId,
               stage: update.stage,
               status: Not(
@@ -160,7 +138,6 @@ const createDocumentProgressRepository = ({
         }
         const loaded = await load({
           manager,
-          organizationId: payload.tenantId,
           documentId: payload.documentId,
         });
         return buildDocumentProgressSnapshot({
@@ -173,27 +150,12 @@ const createDocumentProgressRepository = ({
     return result;
   };
 
-  const snapshot = async ({
-    identity,
-    organizationId,
-    documentId,
-  }: DocumentProgressStatusInput) => {
-    const result = await tenants.authorized({
-      identity,
-      organizationId,
-      allowed: readRoles,
+  const snapshot = async ({ documentId }: DocumentProgressStatusInput) => {
+    const result = await sessions.run({
       run: async (db) => {
         const manager = requireEntityManager(db);
-        const document = await inspect({
-          manager,
-          organizationId,
-          documentId,
-        });
-        const loaded = await load({
-          manager,
-          organizationId,
-          documentId,
-        });
+        const document = await inspect({ manager, documentId });
+        const loaded = await load({ manager, documentId });
         return buildDocumentProgressSnapshot({ document, ...loaded });
       },
     });

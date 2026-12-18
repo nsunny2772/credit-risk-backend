@@ -1,5 +1,6 @@
 import { v5 as uuid, v4 as randomUUID } from "uuid";
 
+import { UUID_NAMESPACE } from "@constants/operator.constants";
 import {
   BORROWER_PIPELINE,
   BORROWER_EXTRACTION_ERRORS,
@@ -12,7 +13,7 @@ import {
 } from "@models/document.model";
 import { BorrowerExtractionEntity } from "@src/entities/borrowerExtraction.entity";
 import { DocumentEntity } from "@src/entities/document.entity";
-import createTenantService from "@services/tenant.service";
+import createSessionService from "@services/session.service";
 import { recordAuditEvent } from "@repositories/audit.repository";
 import type {
   BorrowerExtractionRepository,
@@ -24,21 +25,13 @@ import { throwError } from "@utils/throw-error";
 const createBorrowerExtractionRepository = ({
   database,
 }: BorrowerExtractionRepositoryDependencies): BorrowerExtractionRepository => {
-  const tenants = createTenantService(database);
-  const request: BorrowerExtractionRepository["request"] = async ({
-    identity,
-    organizationId,
-    id,
-  }) => {
-    const result = await tenants.authorized({
-      identity,
-      organizationId,
-      allowed: ["owner", "admin", "analyst"],
+  const sessions = createSessionService(database);
+  const request: BorrowerExtractionRepository["request"] = async ({ id }) => {
+    const result = await sessions.run({
       run: async (db, actor) => {
         const manager = requireEntityManager(db);
         const document = await manager.getRepository(DocumentEntity).findOne({
           where: {
-            organizationId,
             id,
             type: DocumentType.BORROWER,
             status: DocumentStatus.STORED,
@@ -51,18 +44,11 @@ const createBorrowerExtractionRepository = ({
           const { code, message } = BORROWER_EXTRACTION_ERRORS.INELIGIBLE;
           throwError(422, code, message);
         }
-        const runId = uuid(
-          `${document.id}:${BORROWER_PIPELINE}`,
-          organizationId,
-        );
+        const runId = uuid(`${document.id}:${BORROWER_PIPELINE}`, UUID_NAMESPACE);
         const repository = manager.getRepository(BorrowerExtractionEntity);
-        const existing = await repository.findOneBy({
-          organizationId,
-          id: runId,
-        });
+        const existing = await repository.findOneBy({ id: runId });
         if (!existing) {
           await repository.insert({
-            organizationId,
             id: runId,
             documentId: id,
             pipelineVersion: BORROWER_PIPELINE,
@@ -76,25 +62,18 @@ const createBorrowerExtractionRepository = ({
             details: { documentId: id, applicationId: document.applicationId },
           });
         }
-        return { tenantId: organizationId, runId };
+        return { runId };
       },
     });
     return result;
   };
-  const inspect: BorrowerExtractionRepository["inspect"] = async ({
-    identity,
-    organizationId,
-    id,
-  }) => {
-    const result = await tenants.authorized({
-      identity,
-      organizationId,
-      allowed: ["owner", "admin", "analyst", "reviewer"],
+  const inspect: BorrowerExtractionRepository["inspect"] = async ({ id }) => {
+    const result = await sessions.run({
       run: async (db) => {
         const rows = await requireEntityManager(db)
           .getRepository(BorrowerExtractionEntity)
           .find({
-            where: { organizationId, documentId: id },
+            where: { documentId: id },
             order: { createdAt: "DESC" },
             take: 10,
           });
@@ -104,20 +83,17 @@ const createBorrowerExtractionRepository = ({
     return result;
   };
   const load: BorrowerExtractionRepository["load"] = async (payload) => {
-    const result = await tenants.session({
-      identity: { subject: "background-worker" },
-      organizationId: payload.tenantId,
+    const result = await sessions.run({
       run: async (db) => {
         const manager = requireEntityManager(db);
         const record = await manager
           .getRepository(BorrowerExtractionEntity)
-          .findOneBy({ organizationId: payload.tenantId, id: payload.runId });
+          .findOneBy({ id: payload.runId });
         if (!record) {
           const { code, message } = BORROWER_EXTRACTION_ERRORS.NOT_FOUND;
           throwError(422, code, message);
         }
         const document = await manager.getRepository(DocumentEntity).findOneBy({
-          organizationId: payload.tenantId,
           id: record.documentId,
           type: DocumentType.BORROWER,
           status: DocumentStatus.STORED,
@@ -131,7 +107,7 @@ const createBorrowerExtractionRepository = ({
         if (record.status !== BorrowerExtractionStatus.REVIEW_REQUIRED) {
           record.attemptToken = randomUUID();
           await manager.getRepository(BorrowerExtractionEntity).update(
-            { organizationId: record.organizationId, id: record.id },
+            { id: record.id },
             {
               attemptToken: record.attemptToken,
               status: BorrowerExtractionStatus.PROCESSING,
@@ -149,15 +125,13 @@ const createBorrowerExtractionRepository = ({
     token,
     changes,
   }) => {
-    await tenants.session({
-      identity: { subject: "background-worker" },
-      organizationId: payload.tenantId,
+    await sessions.run({
       run: async (db) => {
         const repository = requireEntityManager(db).getRepository(
           BorrowerExtractionEntity,
         );
         const record = await repository.findOne({
-          where: { organizationId: payload.tenantId, id: payload.runId },
+          where: { id: payload.runId },
           lock: { mode: "pessimistic_write" },
         });
         if (
@@ -174,7 +148,6 @@ const createBorrowerExtractionRepository = ({
         await repository.save({
           ...record,
           ...changes,
-          organizationId: record.organizationId,
           id: record.id,
           updatedAt: new Date(),
         });

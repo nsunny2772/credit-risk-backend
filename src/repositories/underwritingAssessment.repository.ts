@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import { v4 as uuid, v5 as stableUUID } from "uuid";
 
+import { UUID_NAMESPACE } from "@constants/operator.constants";
 import { AssessmentAgentRole } from "@constants/assessment-tools.constants";
 import { UnderwritingAssessmentStatus as Status } from "@constants/underwriting-assessment.constants";
 import { UnderwritingAssessmentEntity } from "@src/entities/underwritingAssessment.entity";
@@ -9,7 +10,7 @@ import { FinancialMetricRunEntity } from "@src/entities/financialMetricRun.entit
 import { ApplicationEntity } from "@src/entities/application.entity";
 import { policyApplicable, versionProducts } from "@utils/policy-applicability";
 import { PolicyVersionEntity } from "@src/entities/policyVersion.entity";
-import createTenantService from "@services/tenant.service";
+import createSessionService from "@services/session.service";
 import { recordAuditEvent } from "@repositories/audit.repository";
 import type { ApplicationSelectionInput } from "@src/types/repository.types";
 import type {
@@ -35,10 +36,9 @@ const emptyAgent = (): UnderwritingAgentState => ({
 const createUnderwritingAssessmentRepository = ({
   database,
 }: AssessmentRepositoryDependencies) => {
-  const tenants = createTenantService(database);
+  const sessions = createSessionService(database);
   const start = async ({
     identity,
-    organizationId,
     id,
     policyVersionId,
     assessmentDate,
@@ -46,16 +46,13 @@ const createUnderwritingAssessmentRepository = ({
     model,
     retry,
   }: AssessmentStartInput) => {
-    const result = await tenants.authorized({
-      identity,
-      organizationId,
-      allowed: ["owner", "admin", "analyst", "reviewer"],
+    const result = await sessions.run({
       run: async (db, actor) => {
         const manager = requireEntityManager(db);
         const repository = manager.getRepository(UnderwritingAssessmentEntity);
         const assessmentId = stableUUID(
           `assessment:${identity.subject}:${requestKey}`,
-          organizationId,
+          UUID_NAMESPACE,
         );
         const hash = createHash("sha256")
           .update(
@@ -68,10 +65,9 @@ const createUnderwritingAssessmentRepository = ({
           )
           .digest("hex");
         await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
-          `${organizationId}:${assessmentId}`,
+          assessmentId,
         ]);
         const existing = await repository.findOneBy({
-          organizationId,
           id: assessmentId,
         });
         if (existing) {
@@ -81,21 +77,19 @@ const createUnderwritingAssessmentRepository = ({
               "ASSESSMENT_REQUEST_CONFLICT",
               "Request key belongs to another assessment request",
             );
-          return { tenantId: organizationId, assessmentId };
+          return { assessmentId };
         }
         const application = await manager
           .getRepository(ApplicationEntity)
-          .findOneBy({ organizationId, id });
+          .findOneBy({ id });
         const policy = await manager
           .getRepository(PolicyVersionEntity)
           .findOneBy({
-            organizationId,
             id: policyVersionId,
             status: "approved",
           });
         const policyVersions = policy
           ? await manager.getRepository(PolicyVersionEntity).findBy({
-              organizationId,
               policyKey: policy.policyKey,
             })
           : [];
@@ -122,7 +116,6 @@ const createUnderwritingAssessmentRepository = ({
           .getRepository(FinancialMetricRunEntity)
           .findOne({
             where: {
-              organizationId,
               applicationId: id,
               applicationRevision: application.revision,
             },
@@ -139,7 +132,6 @@ const createUnderwritingAssessmentRepository = ({
         let selectedModel = model;
         if (retry) {
           const previous = await repository.findOneBy({
-            organizationId,
             id: retry.assessmentId,
             applicationId: id,
           });
@@ -166,7 +158,6 @@ const createUnderwritingAssessmentRepository = ({
           selectedModel = previous.model;
         }
         await repository.insert({
-          organizationId,
           id: assessmentId,
           applicationId: id,
           applicationRevision: application.revision,
@@ -191,25 +182,17 @@ const createUnderwritingAssessmentRepository = ({
             agent: retry?.agent ?? null,
           },
         });
-        return { tenantId: organizationId, assessmentId };
+        return { assessmentId };
       },
     });
     return result;
   };
-  const find = async ({
-    identity,
-    organizationId,
-    id,
-    assessmentId,
-  }: AssessmentSelectionInput) => {
-    const result = await tenants.authorized({
-      identity,
-      organizationId,
-      allowed: ["owner", "admin", "analyst", "reviewer"],
+  const find = async ({ id, assessmentId }: AssessmentSelectionInput) => {
+    const result = await sessions.run({
       run: async (db) => {
         const row = await requireEntityManager(db)
           .getRepository(UnderwritingAssessmentEntity)
-          .findOneBy({ organizationId, id: assessmentId, applicationId: id });
+          .findOneBy({ id: assessmentId, applicationId: id });
         if (!row)
           throwError(404, "ASSESSMENT_NOT_FOUND", "Assessment not found");
         return row;
@@ -217,20 +200,13 @@ const createUnderwritingAssessmentRepository = ({
     });
     return result;
   };
-  const list = async ({
-    identity,
-    organizationId,
-    id,
-  }: ApplicationSelectionInput) => {
-    const result = await tenants.authorized({
-      identity,
-      organizationId,
-      allowed: ["owner", "admin", "analyst", "reviewer"],
+  const list = async ({ id }: ApplicationSelectionInput) => {
+    const result = await sessions.run({
       run: async (db) => {
         const rows = await requireEntityManager(db)
           .getRepository(UnderwritingAssessmentEntity)
           .find({
-            where: { organizationId, applicationId: id },
+            where: { applicationId: id },
             order: { createdAt: "DESC", id: "DESC" },
             take: 20,
           });
@@ -240,16 +216,13 @@ const createUnderwritingAssessmentRepository = ({
     return result;
   };
   const mutate = async <T>({ payload, run }: AssessmentMutation<T>) => {
-    const result = await tenants.session({
-      identity: { subject: "background-worker" },
-      organizationId: payload.tenantId,
+    const result = await sessions.run({
       run: async (db) => {
         const manager = requireEntityManager(db);
         const record = await manager
           .getRepository(UnderwritingAssessmentEntity)
           .findOne({
             where: {
-              organizationId: payload.tenantId,
               id: payload.assessmentId,
             },
             lock: { mode: "pessimistic_write" },
@@ -264,12 +237,6 @@ const createUnderwritingAssessmentRepository = ({
   };
   const load = async (payload: AssessmentJob) => {
     const record = await mutate({ payload, run: async (record) => record });
-    await tenants.authorized({
-      identity: { subject: record.requestedBy },
-      organizationId: record.organizationId,
-      allowed: ["owner", "admin", "analyst", "reviewer"],
-      run: async () => undefined,
-    });
     return record;
   };
   const claim = async ({ payload, agent }: AssessmentAgentClaimInput) => {
@@ -288,7 +255,7 @@ const createUnderwritingAssessmentRepository = ({
           token,
         };
         await manager.getRepository(UnderwritingAssessmentEntity).update(
-          { organizationId: record.organizationId, id: record.id },
+          { id: record.id },
           {
             agents: record.agents,
             status: Status.RUNNING,
@@ -318,7 +285,6 @@ const createUnderwritingAssessmentRepository = ({
         const application = await manager
           .getRepository(ApplicationEntity)
           .findOneBy({
-            organizationId: record.organizationId,
             id: record.applicationId,
           });
         const stale =
@@ -332,7 +298,7 @@ const createUnderwritingAssessmentRepository = ({
         await manager
           .getRepository(UnderwritingAssessmentEntity)
           .update(
-            { organizationId: record.organizationId, id: record.id },
+            { id: record.id },
             { agents: record.agents, updatedAt: new Date() },
           );
       },
@@ -357,10 +323,7 @@ const createUnderwritingAssessmentRepository = ({
           : Status.PARTIAL_FAILURE;
         await manager
           .getRepository(UnderwritingAssessmentEntity)
-          .update(
-            { organizationId: record.organizationId, id: record.id },
-            { status, updatedAt: new Date() },
-          );
+          .update({ id: record.id }, { status, updatedAt: new Date() });
       },
     });
   };
@@ -379,7 +342,7 @@ const createUnderwritingAssessmentRepository = ({
             };
         }
         await manager.getRepository(UnderwritingAssessmentEntity).update(
-          { organizationId: record.organizationId, id: record.id },
+          { id: record.id },
           {
             status: Status.PARTIAL_FAILURE,
             agents: record.agents,

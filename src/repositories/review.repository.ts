@@ -7,6 +7,7 @@ import {
   ReviewAction as Action,
   ReviewState as State,
 } from "@constants/review.constants";
+import { UUID_NAMESPACE } from "@constants/operator.constants";
 import { ReviewEventEntity } from "@src/entities/reviewEvent.entity";
 import { UnderwritingAssessmentEntity } from "@src/entities/underwritingAssessment.entity";
 import { ApplicationEntity } from "@src/entities/application.entity";
@@ -14,7 +15,7 @@ import { FinancialMetricRunEntity } from "@src/entities/financialMetricRun.entit
 import { PolicyVersionEntity } from "@src/entities/policyVersion.entity";
 import { PolicyRuleEvaluationEntity } from "@src/entities/policyRuleEvaluation.entity";
 import { PolicyRuleSetEntity } from "@src/entities/policyRuleSet.entity";
-import createTenantService from "@services/tenant.service";
+import createSessionService from "@services/session.service";
 import { recordAuditEvent } from "@repositories/audit.repository";
 import type {
   ReviewDependencies,
@@ -28,26 +29,24 @@ import { throwError } from "@utils/throw-error";
 
 export const readReviewSnapshot = async ({
   manager,
-  organizationId,
   applicationId,
   assessmentId,
 }: ReviewSnapshotInput) => {
   const assessment = await manager
     .getRepository(UnderwritingAssessmentEntity)
-    .findOneBy({ organizationId, id: assessmentId, applicationId });
+    .findOneBy({ id: assessmentId, applicationId });
   const application = await manager.getRepository(ApplicationEntity).findOne({
-    where: { organizationId, id: applicationId },
+    where: { id: applicationId },
     lock: { mode: "pessimistic_read" },
   });
   if (!assessment || !application)
     throwError(404, "ASSESSMENT_NOT_FOUND", "Assessment not found");
   const policy = await manager.getRepository(PolicyVersionEntity).findOne({
-    where: { organizationId, id: assessment.policyVersionId },
+    where: { id: assessment.policyVersionId },
     lock: { mode: "pessimistic_read" },
   });
   const metric = assessment.metricRunId
     ? await manager.getRepository(FinancialMetricRunEntity).findOneBy({
-        organizationId,
         id: assessment.metricRunId,
         applicationId,
         applicationRevision: assessment.applicationRevision,
@@ -56,21 +55,20 @@ export const readReviewSnapshot = async ({
   const evaluation = await manager
     .getRepository(PolicyRuleEvaluationEntity)
     .findOne({
-      where: { organizationId, assessmentId },
+      where: { assessmentId },
       order: { createdAt: "DESC", id: "DESC" },
     });
   const ruleSet = evaluation?.ruleSetId
     ? await manager
         .getRepository(PolicyRuleSetEntity)
-        .findOneBy({ organizationId, id: evaluation.ruleSetId })
+        .findOneBy({ id: evaluation.ruleSetId })
     : null;
   const latest = await manager.getRepository(ReviewEventEntity).findOne({
-    where: { organizationId, assessmentId },
+    where: { assessmentId },
     order: { revision: "DESC" },
   });
   const decision = await manager.getRepository(ReviewEventEntity).findOne({
     where: {
-      organizationId,
       assessmentId,
       action: In([Action.APPROVE, Action.REJECT]),
     },
@@ -128,21 +126,15 @@ export const readReviewSnapshot = async ({
   };
 };
 const createReviewRepository = ({ database }: ReviewDependencies) => {
-  const sessions = createTenantService(database);
+  const sessions = createSessionService(database);
   const read = async ({
-    identity,
-    organizationId,
     id,
     assessmentId,
   }: AssessmentSelectionInput) => {
-    const result = await sessions.authorized({
-      identity,
-      organizationId,
-      allowed: ["owner", "admin", "analyst", "reviewer"],
+    const result = await sessions.run({
       run: async (db) => {
         const snapshot = await readReviewSnapshot({
           manager: requireEntityManager(db),
-          organizationId,
           applicationId: id,
           assessmentId,
         });
@@ -152,26 +144,20 @@ const createReviewRepository = ({ database }: ReviewDependencies) => {
     return result;
   };
   const history = async ({
-    identity,
-    organizationId,
     id,
     assessmentId,
     beforeRevision,
   }: ReviewHistoryInput) => {
-    const result = await sessions.authorized({
-      identity,
-      organizationId,
-      allowed: ["owner", "admin", "analyst", "reviewer"],
+    const result = await sessions.run({
       run: async (db) => {
         const manager = requireEntityManager(db);
         const assessment = await manager
           .getRepository(UnderwritingAssessmentEntity)
-          .findOneBy({ organizationId, id: assessmentId, applicationId: id });
+          .findOneBy({ id: assessmentId, applicationId: id });
         if (!assessment)
           throwError(404, "ASSESSMENT_NOT_FOUND", "Assessment not found");
         const rows = await manager.getRepository(ReviewEventEntity).find({
           where: {
-            organizationId,
             assessmentId,
             ...(beforeRevision ? { revision: LessThan(beforeRevision) } : {}),
           },
@@ -190,7 +176,6 @@ const createReviewRepository = ({ database }: ReviewDependencies) => {
   };
   const act = async ({
     identity,
-    organizationId,
     id,
     assessmentId,
     action,
@@ -200,22 +185,15 @@ const createReviewRepository = ({ database }: ReviewDependencies) => {
     requestKey,
   }: ReviewActionInput) => {
     const final = [Action.APPROVE, Action.REJECT].includes(action);
-    const result = await sessions.authorized({
-      identity,
-      organizationId,
-      allowed: final
-        ? ["owner", "admin", "reviewer"]
-        : ["owner", "admin", "analyst", "reviewer"],
+    void final;
+    const result = await sessions.run({
       run: async (db, actor) => {
         await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
-          `${organizationId}:${assessmentId}:review`,
+          `${assessmentId}:review`,
         ]);
         const manager = requireEntityManager(db);
         const repository = manager.getRepository(ReviewEventEntity);
-        const eventId = uuid(
-          `review:${identity.subject}:${requestKey}`,
-          organizationId,
-        );
+        const eventId = uuid(`review:${identity.subject}:${requestKey}`, UUID_NAMESPACE);
         const hash = createHash("sha256")
           .update(
             JSON.stringify({
@@ -229,7 +207,6 @@ const createReviewRepository = ({ database }: ReviewDependencies) => {
           )
           .digest("hex");
         const existing = await repository.findOneBy({
-          organizationId,
           id: eventId,
         });
         if (existing) {
@@ -243,7 +220,6 @@ const createReviewRepository = ({ database }: ReviewDependencies) => {
         }
         const snapshot = await readReviewSnapshot({
           manager,
-          organizationId,
           applicationId: id,
           assessmentId,
         });
@@ -286,7 +262,7 @@ const createReviewRepository = ({ database }: ReviewDependencies) => {
               "Evidence was already requested",
             );
           state = State.NEEDS_EVIDENCE;
-        } else if (final) {
+        } else if ([Action.APPROVE, Action.REJECT].includes(action)) {
           if (
             previous !== State.SUBMITTED ||
             snapshot.warnings.includes("STALE_APPLICATION") ||
@@ -306,7 +282,6 @@ const createReviewRepository = ({ database }: ReviewDependencies) => {
           state = action === Action.APPROVE ? State.APPROVED : State.REJECTED;
         }
         await repository.insert({
-          organizationId,
           id: eventId,
           assessmentId,
           revision: expectedRevision + 1,
@@ -329,7 +304,6 @@ const createReviewRepository = ({ database }: ReviewDependencies) => {
           details: { assessmentId, revision: expectedRevision + 1, state },
         });
         const event = await repository.findOneByOrFail({
-          organizationId,
           id: eventId,
         });
         return event;

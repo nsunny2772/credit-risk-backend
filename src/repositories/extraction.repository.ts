@@ -1,11 +1,12 @@
 import { v5 as uuid } from "uuid";
 
 import { EXTRACTION_ERRORS } from "@constants/extraction.constants";
+import { UUID_NAMESPACE } from "@constants/operator.constants";
 import { ProcessingStatus } from "@constants/job.constants";
 import { PolicyExtractionEntity } from "@src/entities/policyExtraction.entity";
 import { ProcessingEntity } from "@src/entities/processing.entity";
 import { policyDocumentJobId } from "@src/jobs/policyDocument.job";
-import createTenantService from "@services/tenant.service";
+import createSessionService from "@services/session.service";
 import type { DocumentSelection } from "@models/document.model";
 import type {
   ExtractionRepository,
@@ -24,14 +25,13 @@ import { requireEntityManager } from "@utils/entity-manager";
 import { throwError } from "@utils/throw-error";
 
 const { ATTEMPT_EXPIRED, EXTRACTION_INTEGRITY } = EXTRACTION_ERRORS;
+const worker = { subject: "background-worker" };
 const createExtractionRepository = ({
   database,
 }: ExtractionRepositoryDependencies): ExtractionRepository => {
-  const tenants = createTenantService(database);
+  const sessions = createSessionService(database);
   const mutate = async <T>({ attempt, run }: ExtractionMutation<T>) => {
-    const result = await tenants.session({
-      identity: { subject: "background-worker" },
-      organizationId: attempt.payload.tenantId,
+    const result = await sessions.run({
       run: async (db) => {
         const manager = requireEntityManager(db);
         const { payload, token } = attempt;
@@ -39,7 +39,6 @@ const createExtractionRepository = ({
           .getRepository(ProcessingEntity)
           .findOne({
             where: {
-              organizationId: payload.tenantId,
               documentId: payload.documentId,
               policyId: payload.policyId,
               policyVersionId: payload.policyVersionId,
@@ -66,7 +65,6 @@ const createExtractionRepository = ({
   const load = async ({ manager, attempt }: LoadExtractionInput) => {
     const record = await manager.getRepository(PolicyExtractionEntity).findOne({
       where: {
-        organizationId: attempt.payload.tenantId,
         documentId: attempt.payload.documentId,
         pipelineVersion: attempt.pipelineVersion,
       },
@@ -89,8 +87,7 @@ const createExtractionRepository = ({
           .createQueryBuilder()
           .insert()
           .values({
-            organizationId: payload.tenantId,
-            id: uuid(`${document.id}:${pipelineVersion}`, payload.tenantId),
+            id: uuid(`${document.id}:${pipelineVersion}`, UUID_NAMESPACE),
             documentId: document.id,
             policyVersionId: payload.policyVersionId,
             pipelineVersion,
@@ -130,17 +127,13 @@ const createExtractionRepository = ({
         if (!record.textractJobId)
           await recordAuditEvent({
             db,
-            actor: {
-              subject: "background-worker",
-              organizationId: record.organizationId,
-              role: "admin",
-            },
+            actor: worker,
             action: "policy_textract.started",
             resourceId: record.documentId,
             details: { pipelineVersion: record.pipelineVersion },
           });
         await manager.getRepository(PolicyExtractionEntity).update(
-          { organizationId: record.organizationId, id: record.id },
+          { id: record.id },
           {
             textractJobId: input.textractJobId,
             startedAt: record.startedAt ?? new Date(),
@@ -158,10 +151,7 @@ const createExtractionRepository = ({
         const getCalls = record.getCalls + 1;
         await manager
           .getRepository(PolicyExtractionEntity)
-          .update(
-            { organizationId: record.organizationId, id: record.id },
-            { getCalls },
-          );
+          .update({ id: record.id }, { getCalls });
         return getCalls;
       },
     });
@@ -184,7 +174,7 @@ const createExtractionRepository = ({
           0,
         );
         await manager.getRepository(PolicyExtractionEntity).update(
-          { organizationId: record.organizationId, id: record.id },
+          { id: record.id },
           {
             rawParts,
             rawBytes,
@@ -203,7 +193,6 @@ const createExtractionRepository = ({
       run: async (manager) => {
         await manager.getRepository(ProcessingEntity).update(
           {
-            organizationId: input.payload.tenantId,
             documentId: input.payload.documentId,
             attemptToken: input.token,
           },
@@ -219,11 +208,7 @@ const createExtractionRepository = ({
         const record = await load({ manager, attempt: input });
         await recordAuditEvent({
           db,
-          actor: {
-            subject: "background-worker",
-            organizationId: record.organizationId,
-            role: "admin",
-          },
+          actor: worker,
           action: "policy_textract.completed",
           resourceId: record.documentId,
           details: {
@@ -235,11 +220,7 @@ const createExtractionRepository = ({
         if (input.quality.status === ProcessingStatus.REVIEW_REQUIRED)
           await recordAuditEvent({
             db,
-            actor: {
-              subject: "background-worker",
-              organizationId: record.organizationId,
-              role: "admin",
-            },
+            actor: worker,
             action: "policy_extraction.flagged",
             resourceId: record.documentId,
             details: {
@@ -249,7 +230,7 @@ const createExtractionRepository = ({
             },
           });
         await manager.getRepository(PolicyExtractionEntity).update(
-          { organizationId: record.organizationId, id: record.id },
+          { id: record.id },
           {
             normalizedKey: input.normalized.key,
             normalizedSha256: input.normalized.sha256,
@@ -260,7 +241,6 @@ const createExtractionRepository = ({
         );
         await manager.getRepository(ProcessingEntity).update(
           {
-            organizationId: input.payload.tenantId,
             documentId: input.payload.documentId,
             attemptToken: input.token,
           },
@@ -273,20 +253,13 @@ const createExtractionRepository = ({
       },
     });
   };
-  const findForAnalyst = async ({
-    identity,
-    organizationId,
-    id,
-  }: DocumentSelection) => {
-    const result = await tenants.authorized({
-      identity,
-      organizationId,
-      allowed: ["owner", "admin", "analyst", "reviewer"],
+  const findForAnalyst = async ({ id }: DocumentSelection) => {
+    const result = await sessions.run({
       run: async (db) => {
         const record = await requireEntityManager(db)
           .getRepository(PolicyExtractionEntity)
           .findOne({
-            where: { organizationId, documentId: id },
+            where: { documentId: id },
             order: { requestedAt: "DESC" },
           });
         return record;

@@ -1,6 +1,7 @@
 import { v5 as uuid, v4 as randomId } from "uuid";
 import { IsNull, Not } from "typeorm";
 
+import { UUID_NAMESPACE } from "@constants/operator.constants";
 import { DocumentRemovalEntity } from "@src/entities/documentRemoval.entity";
 import { PolicyMetadataEntity } from "@src/entities/policyMetadata.entity";
 import { DocumentEntity } from "@src/entities/document.entity";
@@ -16,7 +17,7 @@ import {
 } from "@constants/policy-metadata.constants";
 import { ProcessingStatus } from "@constants/job.constants";
 import { DocumentType, DocumentStatus } from "@models/document.model";
-import createTenantService from "@services/tenant.service";
+import createSessionService from "@services/session.service";
 import type {
   MetadataSelection,
   MetadataOperation,
@@ -34,21 +35,11 @@ const { NOT_READY, CONFLICT } = METADATA_ERRORS;
 const createMetadataRepository = ({
   database,
 }: MetadataRepositoryDependencies) => {
-  const sessions = createTenantService(database);
+  const sessions = createSessionService(database);
   const run = async <T>({ input, operation }: MetadataOperation<T>) => {
-    if (input.background) {
-      const result = await sessions.session({
-        identity: { subject: "background-worker" },
-        organizationId: input.organizationId,
-        run: operation,
-      });
-      return result;
-    }
-    const result = await sessions.authorized({
-      identity: input.identity,
-      organizationId: input.organizationId,
-      allowed: ["owner", "admin", "analyst", "reviewer"],
-      run: operation,
+    void input;
+    const result = await sessions.run({
+      run: async (db) => operation(db),
     });
     return result;
   };
@@ -58,7 +49,6 @@ const createMetadataRepository = ({
       operation: async (db) => {
         const manager = requireEntityManager(db);
         const document = await manager.getRepository(DocumentEntity).findOneBy({
-          organizationId: input.organizationId,
           id: input.id,
           type: DocumentType.POLICY,
           status: DocumentStatus.STORED,
@@ -67,7 +57,6 @@ const createMetadataRepository = ({
           .getRepository(PolicyExtractionEntity)
           .findOne({
             where: {
-              organizationId: input.organizationId,
               documentId: input.id,
               normalizedKey: Not(IsNull()),
             },
@@ -80,27 +69,23 @@ const createMetadataRepository = ({
         const processing = await manager
           .getRepository(ProcessingEntity)
           .findOneBy({
-            organizationId: input.organizationId,
             documentId: input.id,
             policyVersionId: extraction.policyVersionId,
           });
         const metadata = await manager
           .getRepository(PolicyMetadataEntity)
           .findOneBy({
-            organizationId: input.organizationId,
             documentId: input.id,
             metadataVersion: POLICY_METADATA_VERSION,
           });
         const policy = await manager
           .getRepository(PolicyVersionEntity)
           .findOneByOrFail({
-            organizationId: input.organizationId,
             id: extraction.policyVersionId,
           });
         const removed = await manager
           .getRepository(DocumentRemovalEntity)
           .existsBy({
-            organizationId: input.organizationId,
             documentId: input.id,
           });
         return { document, extraction, metadata, processing, policy, removed };
@@ -117,14 +102,13 @@ const createMetadataRepository = ({
         const repository = manager.getRepository(PolicyMetadataEntity);
         const id = uuid(
           `${input.id}:${POLICY_METADATA_VERSION}`,
-          input.organizationId,
+          UUID_NAMESPACE,
         );
         await repository
           .createQueryBuilder()
           .insert()
           .values({
             id,
-            organizationId: input.organizationId,
             documentId: input.id,
             policyVersionId: upstream.extraction.policyVersionId,
             extractionId: upstream.extraction.id,
@@ -134,13 +118,12 @@ const createMetadataRepository = ({
           .orIgnore()
           .execute();
         const record = await repository.findOne({
-          where: { organizationId: input.organizationId, id },
+          where: { id },
           lock: { mode: "pessimistic_write" },
         });
         const removed = await manager
           .getRepository(DocumentRemovalEntity)
           .existsBy({
-            organizationId: input.organizationId,
             documentId: input.id,
           });
         if (removed) return null;
@@ -167,7 +150,7 @@ const createMetadataRepository = ({
         }
         const token = randomId();
         await repository.update(
-          { organizationId: input.organizationId, id },
+          { id },
           {
             status: MetadataStatus.PROCESSING,
             attemptToken: token,
@@ -188,7 +171,6 @@ const createMetadataRepository = ({
           .getRepository(PolicyMetadataEntity)
           .update(
             {
-              organizationId: input.organizationId,
               documentId: input.id,
               metadataVersion: POLICY_METADATA_VERSION,
               llmAttempted: false,
@@ -208,7 +190,6 @@ const createMetadataRepository = ({
         const repository = manager.getRepository(PolicyMetadataEntity);
         const record = await repository.findOne({
           where: {
-            organizationId: input.organizationId,
             documentId: input.id,
             metadataVersion: POLICY_METADATA_VERSION,
           },
@@ -216,7 +197,7 @@ const createMetadataRepository = ({
         });
         const currentPolicy = await manager
           .getRepository(PolicyVersionEntity)
-          .findOneBy({ organizationId: input.organizationId, id: input.id });
+          .findOneBy({ id: input.id });
         if (
           currentPolicy &&
           !["draft", "correction_requested"].includes(currentPolicy.status)
@@ -240,7 +221,6 @@ const createMetadataRepository = ({
         const extraction = await manager
           .getRepository(PolicyExtractionEntity)
           .findOneByOrFail({
-            organizationId: input.organizationId,
             id: record.extractionId,
             documentId: input.id,
             policyVersionId: record.policyVersionId,
@@ -259,20 +239,16 @@ const createMetadataRepository = ({
         const version = await manager
           .getRepository(PolicyVersionEntity)
           .findOneByOrFail({
-            organizationId: input.organizationId,
             id: record.policyVersionId,
           });
         if (values.policyReference && values.version) {
           await db.query(
             "SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
-            [
-              `metadata:${input.organizationId}:${values.policyReference}:${values.version}`,
-            ],
+            [`metadata:${values.policyReference}:${values.version}`],
           );
           const duplicate = await manager
             .getRepository(PolicyVersionEntity)
             .findOneBy({
-              organizationId: input.organizationId,
               policyKey: values.policyReference,
               version: values.version,
             });
@@ -283,7 +259,7 @@ const createMetadataRepository = ({
           ? MetadataStatus.REVIEW_REQUIRED
           : MetadataStatus.READY;
         await repository.update(
-          { organizationId: input.organizationId, id: record.id },
+          { id: record.id },
           {
             extracted: record.extracted ?? input.extracted,
             values,
@@ -300,8 +276,6 @@ const createMetadataRepository = ({
           subject: input.background
             ? "background-worker"
             : input.identity.subject,
-          organizationId: input.organizationId,
-          role: "admin" as const,
         };
         if (status === MetadataStatus.READY) {
           const {
@@ -316,7 +290,6 @@ const createMetadataRepository = ({
           }
           await manager.getRepository(PolicyVersionEntity).update(
             {
-              organizationId: input.organizationId,
               id: record.policyVersionId,
             },
             {
@@ -330,7 +303,7 @@ const createMetadataRepository = ({
           );
         }
         await manager.getRepository(ProcessingEntity).update(
-          { organizationId: input.organizationId, documentId: input.id },
+          { documentId: input.id },
           {
             status:
               status === MetadataStatus.READY
@@ -376,7 +349,6 @@ const createMetadataRepository = ({
             resourceId: record.id,
           });
         const saved = await repository.findOneByOrFail({
-          organizationId: input.organizationId,
           id: record.id,
         });
         return saved;
@@ -393,7 +365,6 @@ const createMetadataRepository = ({
           .getRepository(PolicyMetadataEntity)
           .update(
             {
-              organizationId: input.organizationId,
               documentId: input.id,
               metadataVersion: POLICY_METADATA_VERSION,
               status: MetadataStatus.PROCESSING,
@@ -413,8 +384,6 @@ const createMetadataRepository = ({
             subject: input.background
               ? "background-worker"
               : input.identity.subject,
-            organizationId: input.organizationId,
-            role: "admin",
           },
           action: "policy_metadata.failed",
           resourceId: input.id,

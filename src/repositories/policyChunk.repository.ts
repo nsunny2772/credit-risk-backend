@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { Not, IsNull, MoreThan } from "typeorm";
 import { v5 as uuid } from "uuid";
 
+import { UUID_NAMESPACE } from "@constants/operator.constants";
 import { recordAuditEvent } from "@repositories/audit.repository";
 import { DocumentRemovalEntity } from "@src/entities/documentRemoval.entity";
 import { DocumentEntity } from "@src/entities/document.entity";
@@ -21,7 +22,7 @@ import { PolicyChunkRunEntity } from "@src/entities/policyChunkRun.entity";
 import { PolicyDocumentChunkEntity } from "@src/entities/policyDocumentChunk.entity";
 import { PolicyExtractionEntity } from "@src/entities/policyExtraction.entity";
 import { ProcessingEntity } from "@src/entities/processing.entity";
-import createTenantService from "@services/tenant.service";
+import createSessionService from "@services/session.service";
 import type {
   ChunkRepository,
   ChunkRepositoryDependencies,
@@ -37,14 +38,13 @@ import { requireEntityManager } from "@utils/entity-manager";
 import { throwError } from "@utils/throw-error";
 
 const { INELIGIBLE, STALE, NOT_FOUND } = CHUNK_ERRORS;
+const worker = { subject: "background-worker" };
 const createPolicyChunkRepository = ({
   database,
 }: ChunkRepositoryDependencies): ChunkRepository => {
-  const tenants = createTenantService(database);
-  const mutate = async <T>({ payload, run }: ChunkMutation<T>) => {
-    const result = await tenants.session({
-      identity: { subject: "background-worker" },
-      organizationId: payload.tenantId,
+  const sessions = createSessionService(database);
+  const mutate = async <T>({ run }: ChunkMutation<T>) => {
+    const result = await sessions.run({
       run: async (db) => {
         const value = await run(requireEntityManager(db), db);
         return value;
@@ -58,7 +58,6 @@ const createPolicyChunkRepository = ({
   }: MetadataChunkEligibilityInput) => {
     if (!extraction) return false;
     const document = await manager.getRepository(DocumentEntity).findOneBy({
-      organizationId: extraction.organizationId,
       id: extraction.documentId,
     });
     if (!document?.uploadFirst)
@@ -66,7 +65,6 @@ const createPolicyChunkRepository = ({
     const metadata = await manager
       .getRepository(PolicyMetadataEntity)
       .findOneBy({
-        organizationId: extraction.organizationId,
         documentId: extraction.documentId,
         extractionId: extraction.id,
         policyVersionId: extraction.policyVersionId,
@@ -80,11 +78,9 @@ const createPolicyChunkRepository = ({
   };
   const prepare = async ({ payload, chunkingVersion }: PrepareChunksInput) => {
     const result = await mutate({
-      payload,
       run: async (manager) => {
         if (
           await manager.getRepository(DocumentRemovalEntity).existsBy({
-            organizationId: payload.tenantId,
             documentId: payload.documentId,
           })
         )
@@ -93,7 +89,6 @@ const createPolicyChunkRepository = ({
           .getRepository(ProcessingEntity)
           .findOne({
             where: {
-              organizationId: payload.tenantId,
               documentId: payload.documentId,
               policyId: payload.policyId,
               policyVersionId: payload.policyVersionId,
@@ -108,7 +103,6 @@ const createPolicyChunkRepository = ({
           .getRepository(PolicyExtractionEntity)
           .findOne({
             where: {
-              organizationId: payload.tenantId,
               documentId: payload.documentId,
               policyVersionId: payload.policyVersionId,
               normalizedKey: Not(IsNull()),
@@ -117,16 +111,12 @@ const createPolicyChunkRepository = ({
           });
         if (!extraction || !(await usableExtraction({ manager, extraction })))
           return null;
-        const runId = uuid(
-          `${extraction.id}:${chunkingVersion}`,
-          payload.tenantId,
-        );
+        const runId = uuid(`${extraction.id}:${chunkingVersion}`, UUID_NAMESPACE);
         await manager
           .getRepository(PolicyChunkRunEntity)
           .createQueryBuilder()
           .insert()
           .values({
-            organizationId: payload.tenantId,
             id: runId,
             extractionId: extraction.id,
             documentId: payload.documentId,
@@ -149,11 +139,9 @@ const createPolicyChunkRepository = ({
   };
   const begin = async ({ payload, token, attempt }: ChunkAttempt) => {
     const result = await mutate({
-      payload,
       run: async (manager) => {
         const run = await manager.getRepository(PolicyChunkRunEntity).findOne({
           where: {
-            organizationId: payload.tenantId,
             id: payload.runId,
             documentId: payload.documentId,
             policyId: payload.policyId,
@@ -170,7 +158,6 @@ const createPolicyChunkRepository = ({
         const removed = await manager
           .getRepository(DocumentRemovalEntity)
           .existsBy({
-            organizationId: payload.tenantId,
             documentId: payload.documentId,
           });
         if (removed) {
@@ -181,7 +168,6 @@ const createPolicyChunkRepository = ({
         const extraction = await manager
           .getRepository(PolicyExtractionEntity)
           .findOneBy({
-            organizationId: payload.tenantId,
             id: run.extractionId,
             documentId: run.documentId,
             policyVersionId: run.policyVersionId,
@@ -195,7 +181,7 @@ const createPolicyChunkRepository = ({
           throwError(422, code, message);
         }
         await manager.getRepository(PolicyChunkRunEntity).update(
-          { organizationId: payload.tenantId, id: run.id },
+          { id: run.id },
           {
             status: ChunkRunStatus.CHUNKING,
             attemptToken: token,
@@ -206,7 +192,6 @@ const createPolicyChunkRepository = ({
         );
         await manager.getRepository(ProcessingEntity).update(
           {
-            organizationId: payload.tenantId,
             documentId: payload.documentId,
           },
           {
@@ -230,11 +215,10 @@ const createPolicyChunkRepository = ({
     pageCount,
   }: CompleteChunksInput) => {
     const result = await mutate({
-      payload,
       run: async (manager, db) => {
         const runs = manager.getRepository(PolicyChunkRunEntity);
         const run = await runs.findOne({
-          where: { organizationId: payload.tenantId, id: payload.runId },
+          where: { id: payload.runId },
           lock: { mode: "pessimistic_write" },
         });
         if (run?.status === ChunkRunStatus.CHUNKED && run.metrics)
@@ -276,8 +260,7 @@ const createPolicyChunkRepository = ({
         };
         const entities = chunks.map((chunk) => ({
           ...chunk,
-          organizationId: payload.tenantId,
-          id: uuid(`${run.id}:${chunk.chunkIndex}`, payload.tenantId),
+          id: uuid(`${run.id}:${chunk.chunkIndex}`, UUID_NAMESPACE),
           runId: run.id,
           contentSha256: createHash("sha256").update(chunk.text).digest("hex"),
         }));
@@ -286,7 +269,7 @@ const createPolicyChunkRepository = ({
             .getRepository(PolicyDocumentChunkEntity)
             .insert(entities.slice(index, index + 200));
         await runs.update(
-          { organizationId: payload.tenantId, id: run.id },
+          { id: run.id },
           {
             status: ChunkRunStatus.CHUNKED,
             metrics,
@@ -295,7 +278,6 @@ const createPolicyChunkRepository = ({
           },
         );
         const original = await manager.getRepository(DocumentEntity).findOneBy({
-          organizationId: payload.tenantId,
           id: payload.documentId,
         });
         if (original?.uploadFirst) {
@@ -304,8 +286,7 @@ const createPolicyChunkRepository = ({
             .createQueryBuilder()
             .insert()
             .values({
-              organizationId: payload.tenantId,
-              id: uuid(`accept:${run.id}`, payload.tenantId),
+              id: uuid(`accept:${run.id}`, UUID_NAMESPACE),
               chunkRunId: run.id,
               actorSubject: "background-worker",
               reason:
@@ -315,18 +296,13 @@ const createPolicyChunkRepository = ({
             .execute();
           await recordAuditEvent({
             db,
-            actor: {
-              subject: "background-worker",
-              organizationId: payload.tenantId,
-              role: "admin",
-            },
+            actor: worker,
             action: "policy_chunks.automatically_validated",
             resourceId: run.id,
           });
         }
         await manager.getRepository(ProcessingEntity).update(
           {
-            organizationId: payload.tenantId,
             documentId: payload.documentId,
             attemptToken: token,
           },
@@ -343,11 +319,9 @@ const createPolicyChunkRepository = ({
   };
   const fail = async ({ payload, token, terminal, code }: FailChunksInput) => {
     await mutate({
-      payload,
       run: async (manager) => {
         const result = await manager.getRepository(PolicyChunkRunEntity).update(
           {
-            organizationId: payload.tenantId,
             id: payload.runId,
             attemptToken: token,
             status: ChunkRunStatus.CHUNKING,
@@ -361,7 +335,6 @@ const createPolicyChunkRepository = ({
         if (result.affected)
           await manager.getRepository(ProcessingEntity).update(
             {
-              organizationId: payload.tenantId,
               documentId: payload.documentId,
               attemptToken: token,
             },
@@ -377,16 +350,15 @@ const createPolicyChunkRepository = ({
   };
   const terminal = async (payload: ChunkJob) => {
     await mutate({
-      payload,
       run: async (manager) => {
         const runs = manager.getRepository(PolicyChunkRunEntity);
         const run = await runs.findOne({
-          where: { organizationId: payload.tenantId, id: payload.runId },
+          where: { id: payload.runId },
           lock: { mode: "pessimistic_write" },
         });
         if (!run || run.status === ChunkRunStatus.CHUNKED) return;
         await runs.update(
-          { organizationId: payload.tenantId, id: run.id },
+          { id: run.id },
           {
             status: ChunkRunStatus.FAILED,
             errorCode: CHUNK_ERRORS.UNAVAILABLE.code,
@@ -396,7 +368,6 @@ const createPolicyChunkRepository = ({
         if (run.attemptToken)
           await manager.getRepository(ProcessingEntity).update(
             {
-              organizationId: payload.tenantId,
               documentId: payload.documentId,
               attemptToken: run.attemptToken,
             },
@@ -406,21 +377,15 @@ const createPolicyChunkRepository = ({
     });
   };
   const inspect = async ({
-    identity,
-    organizationId,
     id,
     runId,
     after,
   }: ChunkSelection) => {
-    const result = await tenants.authorized({
-      identity,
-      organizationId,
-      allowed: ["owner", "admin", "analyst", "reviewer"],
+    const result = await sessions.run({
       run: async (db) => {
         const manager = requireEntityManager(db);
         const runs = await manager.getRepository(PolicyChunkRunEntity).find({
           where: {
-            organizationId,
             documentId: id,
             ...(runId ? { id: runId } : {}),
           },
@@ -436,7 +401,6 @@ const createPolicyChunkRepository = ({
           .getRepository(PolicyDocumentChunkEntity)
           .find({
             where: {
-              organizationId,
               runId: run.id,
               ...(after !== undefined ? { chunkIndex: MoreThan(after) } : {}),
             },

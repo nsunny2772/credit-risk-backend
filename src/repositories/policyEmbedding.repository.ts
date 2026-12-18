@@ -12,8 +12,9 @@ import { PolicyChunkRunEntity } from "@src/entities/policyChunkRun.entity";
 import { PolicyDocumentChunkEntity } from "@src/entities/policyDocumentChunk.entity";
 import { PolicyEmbeddingRunEntity } from "@src/entities/policyEmbeddingRun.entity";
 import { PolicyVectorEntity } from "@src/entities/policyVector.entity";
+import { UUID_NAMESPACE } from "@constants/operator.constants";
 import { recordAuditEvent } from "@repositories/audit.repository";
-import createTenantService from "@services/tenant.service";
+import createSessionService from "@services/session.service";
 import type { DocumentSelection } from "@models/document.model";
 import type {
   EmbeddingRepository,
@@ -33,47 +34,30 @@ const { INELIGIBLE, STALE, INVALID, NOT_FOUND } = EMBEDDING_ERRORS;
 const createPolicyEmbeddingRepository = ({
   database,
 }: EmbeddingRepositoryDependencies): EmbeddingRepository => {
-  const tenants = createTenantService(database);
-  const current = async ({
-    manager,
-    organizationId,
-    documentId,
-  }: CurrentAcceptanceInput) => {
+  const sessions = createSessionService(database);
+  const current = async ({ manager, documentId }: CurrentAcceptanceInput) => {
     const result = await manager
       .getRepository(PolicyChunkAcceptanceEntity)
       .createQueryBuilder("acceptance")
       .innerJoin(
         PolicyChunkRunEntity,
         "source",
-        "source.organization_id=acceptance.organization_id AND source.id=acceptance.chunk_run_id",
+        "source.id=acceptance.chunk_run_id",
       )
-      .where(
-        "acceptance.organization_id=:organizationId AND source.document_id=:documentId",
-        { organizationId, documentId },
-      )
+      .where("source.document_id=:documentId", { documentId })
       .orderBy("acceptance.created_at", "DESC")
       .addOrderBy("acceptance.id", "DESC")
       .getOne();
     return result;
   };
-  const accept = async ({
-    identity,
-    organizationId,
-    id,
-    chunkRunId,
-    reason,
-  }: AcceptChunksInput) => {
-    const result = await tenants.authorized({
-      identity,
-      organizationId,
-      allowed: ["owner", "admin"],
+  const accept = async ({ id, chunkRunId, reason }: AcceptChunksInput) => {
+    const result = await sessions.run({
       run: async (db, actor) => {
         const manager = requireEntityManager(db);
         const chunkRun = await manager
           .getRepository(PolicyChunkRunEntity)
           .findOne({
             where: {
-              organizationId,
               id: chunkRunId,
               documentId: id,
               status: ChunkRunStatus.CHUNKED,
@@ -85,18 +69,16 @@ const createPolicyEmbeddingRepository = ({
           throwError(422, code, message);
         }
         const repository = manager.getRepository(PolicyChunkAcceptanceEntity);
-        const acceptanceId = uuid(`accept:${chunkRun.id}`, organizationId);
+        const acceptanceId = uuid(`accept:${chunkRun.id}`, UUID_NAMESPACE);
         const existing = await repository.findOneBy({
-          organizationId,
           id: acceptanceId,
         });
         if (existing)
           return { id: existing.id, chunkRunId: existing.chunkRunId };
         await repository.insert({
-          organizationId,
           id: acceptanceId,
           chunkRunId,
-          actorSubject: identity.subject,
+          actorSubject: actor.subject,
           reason,
         });
         await recordAuditEvent({
@@ -115,27 +97,20 @@ const createPolicyEmbeddingRepository = ({
     return result;
   };
   const prepare = async ({
-    identity,
-    organizationId,
     id,
     chunkRunId,
     profile,
   }: PrepareEmbeddingsInput) => {
-    const result = await tenants.authorized({
-      identity,
-      organizationId,
-      allowed: ["owner", "admin"],
+    const result = await sessions.run({
       run: async (db, actor) => {
         const manager = requireEntityManager(db);
         const acceptance = await current({
           manager,
-          organizationId,
           documentId: id,
         });
         const source = await manager
           .getRepository(PolicyChunkRunEntity)
           .findOneBy({
-            organizationId,
             id: chunkRunId,
             documentId: id,
             status: ChunkRunStatus.CHUNKED,
@@ -144,12 +119,11 @@ const createPolicyEmbeddingRepository = ({
           const { code, message } = INELIGIBLE;
           throwError(422, code, message);
         }
-        const runId = uuid(`embed:${chunkRunId}:${profile.id}`, organizationId);
+        const runId = uuid(`embed:${chunkRunId}:${profile.id}`, UUID_NAMESPACE);
         const runs = manager.getRepository(PolicyEmbeddingRunEntity);
-        const existing = await runs.findOneBy({ organizationId, id: runId });
+        const existing = await runs.findOneBy({ id: runId });
         if (!existing) {
           await runs.insert({
-            organizationId,
             id: runId,
             chunkRunId,
             acceptanceId: acceptance.id,
@@ -167,15 +141,13 @@ const createPolicyEmbeddingRepository = ({
             details: { documentId: id, chunkRunId, profile: profile.id },
           });
         }
-        return { tenantId: organizationId, runId };
+        return { runId };
       },
     });
     return result;
   };
-  const mutate = async <T>({ payload, run }: EmbeddingMutation<T>) => {
-    const result = await tenants.session({
-      identity: { subject: "background-worker" },
-      organizationId: payload.tenantId,
+  const mutate = async <T>({ run }: EmbeddingMutation<T>) => {
+    const result = await sessions.run({
       run: async (db) => {
         const value = await run(requireEntityManager(db));
         return value;
@@ -185,7 +157,7 @@ const createPolicyEmbeddingRepository = ({
   };
   const load = async ({ manager, payload, token }: EmbeddingLoadInput) => {
     const run = await manager.getRepository(PolicyEmbeddingRunEntity).findOne({
-      where: { organizationId: payload.tenantId, id: payload.runId },
+      where: { id: payload.runId },
       lock: { mode: "pessimistic_write" },
     });
     if (
@@ -200,11 +172,10 @@ const createPolicyEmbeddingRepository = ({
   };
   const begin = async ({ payload, token }: EmbeddingAttempt) => {
     const result = await mutate({
-      payload,
       run: async (manager) => {
         const repository = manager.getRepository(PolicyEmbeddingRunEntity);
         const run = await repository.findOne({
-          where: { organizationId: payload.tenantId, id: payload.runId },
+          where: { id: payload.runId },
           lock: { mode: "pessimistic_write" },
         });
         if (!run) {
@@ -215,7 +186,6 @@ const createPolicyEmbeddingRepository = ({
         const source = await manager
           .getRepository(PolicyChunkRunEntity)
           .findOneBy({
-            organizationId: payload.tenantId,
             id: run.chunkRunId,
             status: ChunkRunStatus.CHUNKED,
           });
@@ -225,7 +195,6 @@ const createPolicyEmbeddingRepository = ({
         }
         const acceptance = await current({
           manager,
-          organizationId: payload.tenantId,
           documentId: source.documentId,
         });
         if (acceptance?.id !== run.acceptanceId) {
@@ -233,7 +202,7 @@ const createPolicyEmbeddingRepository = ({
           throwError(422, code, message);
         }
         await repository.update(
-          { organizationId: payload.tenantId, id: run.id },
+          { id: run.id },
           {
             status: EmbeddingStatus.EMBEDDING,
             attemptToken: token,
@@ -244,7 +213,6 @@ const createPolicyEmbeddingRepository = ({
         const chunkCount = await manager
           .getRepository(PolicyDocumentChunkEntity)
           .countBy({
-            organizationId: run.organizationId,
             runId: run.chunkRunId,
           });
         return { ...run, chunkCount };
@@ -254,7 +222,6 @@ const createPolicyEmbeddingRepository = ({
   };
   const pending: EmbeddingRepository["pending"] = async (input) => {
     const result = await mutate({
-      payload: input.payload,
       run: async (manager) => {
         const run = await load({ ...input, manager });
         const chunks = await manager
@@ -263,16 +230,12 @@ const createPolicyEmbeddingRepository = ({
           .leftJoin(
             PolicyVectorEntity,
             "vector",
-            "vector.organization_id=chunk.organization_id AND vector.chunk_id=chunk.id AND vector.embedding_run_id=:runId",
+            "vector.chunk_id=chunk.id AND vector.embedding_run_id=:runId",
             { runId: run.id },
           )
-          .where(
-            "chunk.organization_id=:organizationId AND chunk.run_id=:chunkRunId AND vector.id IS NULL",
-            {
-              organizationId: input.payload.tenantId,
-              chunkRunId: run.chunkRunId,
-            },
-          )
+          .where("chunk.run_id=:chunkRunId AND vector.id IS NULL", {
+            chunkRunId: run.chunkRunId,
+          })
           .orderBy("chunk.chunk_index", "ASC")
           .take(input.limit)
           .getMany();
@@ -283,7 +246,6 @@ const createPolicyEmbeddingRepository = ({
   };
   const persist = async (input: PersistEmbeddingBatchInput) => {
     await mutate({
-      payload: input.payload,
       run: async (manager) => {
         const run = await load({ ...input, manager });
         if (
@@ -291,7 +253,6 @@ const createPolicyEmbeddingRepository = ({
           !input.chunks.length ||
           input.chunks.some(
             (chunk, index) =>
-              chunk.organizationId !== run.organizationId ||
               chunk.runId !== run.chunkRunId ||
               input.vectors[index]?.length !== run.dimensions,
           )
@@ -305,8 +266,7 @@ const createPolicyEmbeddingRepository = ({
           .insert()
           .values(
             input.chunks.map((chunk, index) => ({
-              organizationId: run.organizationId,
-              id: uuid(`${run.id}:${chunk.id}`, run.organizationId),
+              id: uuid(`${run.id}:${chunk.id}`, UUID_NAMESPACE),
               embeddingRunId: run.id,
               chunkRunId: run.chunkRunId,
               chunkId: chunk.id,
@@ -324,24 +284,21 @@ const createPolicyEmbeddingRepository = ({
   };
   const finish = async (input: EmbeddingAttempt) => {
     const result = await mutate({
-      payload: input.payload,
       run: async (manager) => {
         const run = await load({ ...input, manager });
         const total = await manager
           .getRepository(PolicyDocumentChunkEntity)
           .countBy({
-            organizationId: run.organizationId,
             runId: run.chunkRunId,
           });
         const indexed = await manager
           .getRepository(PolicyVectorEntity)
           .countBy({
-            organizationId: run.organizationId,
             embeddingRunId: run.id,
           });
         if (!total || indexed !== total) return false;
         await manager.getRepository(PolicyEmbeddingRunEntity).update(
-          { organizationId: run.organizationId, id: run.id },
+          { id: run.id },
           {
             status: EmbeddingStatus.EMBEDDED,
             errorCode: null,
@@ -355,11 +312,9 @@ const createPolicyEmbeddingRepository = ({
   };
   const fail: EmbeddingRepository["fail"] = async (input) => {
     await mutate({
-      payload: input.payload,
       run: async (manager) => {
         await manager.getRepository(PolicyEmbeddingRunEntity).update(
           {
-            organizationId: input.payload.tenantId,
             id: input.payload.runId,
             attemptToken: input.token,
             status: EmbeddingStatus.EMBEDDING,
@@ -377,16 +332,15 @@ const createPolicyEmbeddingRepository = ({
   };
   const terminal: EmbeddingRepository["terminal"] = async (payload) => {
     await mutate({
-      payload,
       run: async (manager) => {
         const repository = manager.getRepository(PolicyEmbeddingRunEntity);
         const run = await repository.findOne({
-          where: { organizationId: payload.tenantId, id: payload.runId },
+          where: { id: payload.runId },
           lock: { mode: "pessimistic_write" },
         });
         if (run && run.status !== EmbeddingStatus.EMBEDDED)
           await repository.update(
-            { organizationId: run.organizationId, id: run.id },
+            { id: run.id },
             {
               status: EmbeddingStatus.FAILED,
               errorCode: EMBEDDING_ERRORS.UNAVAILABLE.code,
@@ -396,15 +350,8 @@ const createPolicyEmbeddingRepository = ({
       },
     });
   };
-  const inspect = async ({
-    identity,
-    organizationId,
-    id,
-  }: DocumentSelection) => {
-    const result = await tenants.authorized({
-      identity,
-      organizationId,
-      allowed: ["owner", "admin", "analyst", "reviewer"],
+  const inspect = async ({ id }: DocumentSelection) => {
+    const result = await sessions.run({
       run: async (db) => {
         const manager = requireEntityManager(db);
         const runs = await manager
@@ -413,12 +360,9 @@ const createPolicyEmbeddingRepository = ({
           .innerJoin(
             PolicyChunkRunEntity,
             "source",
-            "source.organization_id=embedding.organization_id AND source.id=embedding.chunk_run_id",
+            "source.id=embedding.chunk_run_id",
           )
-          .where(
-            "embedding.organization_id=:organizationId AND source.document_id=:documentId",
-            { organizationId, documentId: id },
-          )
+          .where("source.document_id=:documentId", { documentId: id })
           .orderBy("embedding.created_at", "DESC")
           .take(20)
           .getMany();

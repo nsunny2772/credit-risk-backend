@@ -1,4 +1,4 @@
-import createTenantService from "@services/tenant.service";
+import createSessionService from "@services/session.service";
 import { recordAuditEvent } from "@repositories/audit.repository";
 import type {
   AssessmentToolAuditInput,
@@ -8,21 +8,18 @@ import type {
 const createAssessmentToolAuditRepository = ({
   database,
 }: AssessmentToolAuditDependencies) => {
-  const tenants = createTenantService(database);
+  const sessions = createSessionService(database);
   const record = async ({
     context,
     name,
     outcome,
     call,
   }: AssessmentToolAuditInput) => {
-    await tenants.authorized({
-      identity: context.identity,
-      organizationId: context.organizationId,
-      allowed: ["owner", "admin", "analyst", "reviewer"],
-      run: async (db, actor) => {
+    await sessions.run({
+      run: async (db) => {
         await recordAuditEvent({
           db,
-          actor,
+          actor: context.identity,
           action: "assessment.tool",
           resourceId: context.applicationId,
           details: {

@@ -88,7 +88,6 @@ export interface EmbeddingProcessInput {
 }
 
 export interface EmbeddingMutation<T> {
-  payload: EmbeddingJob;
   run: (manager: EntityManager) => Promise<T>;
 }
 export interface CurrentAcceptanceInput {

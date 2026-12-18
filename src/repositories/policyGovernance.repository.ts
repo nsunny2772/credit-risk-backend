@@ -21,7 +21,7 @@ import type {
   PolicySourceTransition,
 } from "@src/types/policy-rules.types";
 import type { PolicyDetailsSelection } from "@src/types/policy-governance.types";
-import createTenantService from "@services/tenant.service";
+import createSessionService from "@services/session.service";
 import { recordAuditEvent } from "@repositories/audit.repository";
 import { requireEntityManager } from "@utils/entity-manager";
 import {
@@ -36,26 +36,20 @@ const createPolicyGovernanceRepository = ({
   database,
   allowSelfPolicyApproval = false,
 }: PolicyRulesDependencies) => {
-  const tenants = createTenantService(database);
+  const sessions = createSessionService(database);
   const details = async ({
-    identity,
-    organizationId,
     policyVersionId,
   }: PolicyDetailsSelection) => {
-    const result = await tenants.authorized({
-      identity,
-      organizationId,
-      allowed: ["owner", "admin", "analyst", "reviewer", "viewer"],
+    const result = await sessions.run({
       run: async (db, actor) => {
         const manager = requireEntityManager(db);
         const policy = await manager
           .getRepository(PolicyVersionEntity)
-          .findOneBy({ organizationId, id: policyVersionId });
+          .findOneBy({ id: policyVersionId });
         if (!policy)
           throwError(404, "POLICY_NOT_FOUND", "Policy version not found");
         const versions = await manager.getRepository(PolicyVersionEntity).find({
           where: {
-            organizationId,
             policyKey: policy.policyKey,
           },
           order: { approvedAt: "DESC", createdAt: "DESC" },
@@ -64,8 +58,8 @@ const createPolicyGovernanceRepository = ({
           .getRepository(AuditEntity)
           .createQueryBuilder("audit")
           .where(
-            "audit.organizationId=:organizationId AND (audit.resourceId=:policyVersionId OR audit.details->>'documentId'=CAST(:policyVersionId AS text))",
-            { organizationId, policyVersionId },
+            "audit.resourceId=:policyVersionId OR audit.details->>'documentId'=CAST(:policyVersionId AS text)",
+            { policyVersionId },
           )
           .orderBy("audit.recordedAt", "DESC")
           .addOrderBy("audit.id", "DESC")
@@ -90,30 +84,28 @@ const createPolicyGovernanceRepository = ({
           null;
         const metadata = await manager
           .getRepository(PolicyMetadataEntity)
-          .findOneBy({ organizationId, documentId: policyVersionId });
+          .findOneBy({ documentId: policyVersionId });
         const processing = await db.query<{ status: string }>(
-          "SELECT status FROM underwriting.document_processing WHERE organization_id=$1 AND document_id=$2",
-          [organizationId, policyVersionId],
+          "SELECT status FROM underwriting.document_processing WHERE document_id=$1",
+          [policyVersionId],
         );
         const removed = await manager
           .getRepository(DocumentRemovalEntity)
-          .existsBy({ organizationId, documentId: policyVersionId });
+          .existsBy({ documentId: policyVersionId });
         const index = await db.query<{ ready: boolean }>(
-          `SELECT EXISTS (SELECT 1 FROM underwriting.policy_embedding_runs e JOIN underwriting.policy_chunk_runs r ON r.organization_id=e.organization_id AND r.id=e.chunk_run_id WHERE e.organization_id=$1 AND r.policy_version_id=$2 AND e.status='EMBEDDED' AND r.status='CHUNKED' AND e.acceptance_id=(SELECT a.id FROM underwriting.policy_chunk_acceptances a JOIN underwriting.policy_chunk_runs ar ON ar.organization_id=a.organization_id AND ar.id=a.chunk_run_id WHERE a.organization_id=$1 AND ar.document_id=r.document_id ORDER BY a.created_at DESC,a.id DESC LIMIT 1)) AS ready`,
-          [organizationId, policyVersionId],
+          `SELECT EXISTS (SELECT 1 FROM underwriting.policy_embedding_runs e JOIN underwriting.policy_chunk_runs r ON r.id=e.chunk_run_id WHERE r.policy_version_id=$1 AND e.status='EMBEDDED' AND r.status='CHUNKED' AND e.acceptance_id=(SELECT a.id FROM underwriting.policy_chunk_acceptances a JOIN underwriting.policy_chunk_runs ar ON ar.id=a.chunk_run_id WHERE ar.document_id=r.document_id ORDER BY a.created_at DESC,a.id DESC LIMIT 1)) AS ready`,
+          [policyVersionId],
         );
-        const roleAllowed = ["owner", "admin", "reviewer"].includes(actor.role);
         const blocking =
           Boolean(metadata && metadata.status !== MetadataStatus.READY) ||
           !index.rows[0]?.ready ||
           removed;
         const canApprove =
-          roleAllowed &&
           policy.status === PolicyStatus.DRAFT &&
           !blocking &&
           (allowSelfPolicyApproval || policy.createdBy !== actor.subject);
         const actions = ["view_details", "view_original"];
-        if (roleAllowed && !removed) {
+        if (!removed) {
           if (canApprove) actions.push("approve");
           if (
             [PolicyStatus.DRAFT, PolicyStatus.CORRECTION_REQUESTED].includes(
@@ -124,20 +116,15 @@ const createPolicyGovernanceRepository = ({
           if (policy.status === PolicyStatus.DRAFT && metadata)
             actions.push("request_correction");
           if (policy.status === PolicyStatus.APPROVED) actions.push("retire");
+          if (["FAILED", "REVIEW_REQUIRED"].includes(metadata?.status ?? ""))
+            actions.push("retry_processing");
         }
-        if (
-          !removed &&
-          ["owner", "admin"].includes(actor.role) &&
-          ["FAILED", "REVIEW_REQUIRED"].includes(metadata?.status ?? "")
-        )
-          actions.push("retry_processing");
         let comparison = null;
         if (previous) {
           const latest = await manager
             .getRepository(PolicyChunkRunEntity)
             .find({
               where: {
-                organizationId,
                 policyVersionId,
                 status: ChunkRunStatus.CHUNKED,
               },
@@ -146,7 +133,6 @@ const createPolicyGovernanceRepository = ({
             });
           const older = await manager.getRepository(PolicyChunkRunEntity).find({
             where: {
-              organizationId,
               policyVersionId: previous.id,
               status: ChunkRunStatus.CHUNKED,
             },
@@ -156,12 +142,12 @@ const createPolicyGovernanceRepository = ({
           const currentChunks = latest[0]
             ? await manager
                 .getRepository(PolicyDocumentChunkEntity)
-                .findBy({ organizationId, runId: latest[0].id })
+                .findBy({ runId: latest[0].id })
             : [];
           const previousChunks = older[0]
             ? await manager
                 .getRepository(PolicyDocumentChunkEntity)
-                .findBy({ organizationId, runId: older[0].id })
+                .findBy({ runId: older[0].id })
             : [];
           const currentHashes = new Set(
             currentChunks.map((chunk) => chunk.contentSha256),
@@ -233,8 +219,6 @@ const createPolicyGovernanceRepository = ({
     return result;
   };
   const transition = async ({
-    identity,
-    organizationId,
     policyVersionId,
     action,
     effectiveFrom,
@@ -243,29 +227,25 @@ const createPolicyGovernanceRepository = ({
     requestKey,
     expectedMetadataRevision,
   }: PolicySourceTransition) => {
-    const result = await tenants.authorized({
-      identity,
-      organizationId,
-      allowed: ["owner", "admin", "reviewer"],
+    const result = await sessions.run({
       run: async (db, actor) => {
         const manager = requireEntityManager(db);
         const repository = manager.getRepository(PolicyVersionEntity);
         const seed = await repository.findOneBy({
-          organizationId,
           id: policyVersionId,
         });
         if (!seed)
           throwError(404, "POLICY_NOT_FOUND", "Policy version not found");
         await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
-          `${organizationId}:policy:${seed.policyKey}`,
+          `policy:${seed.policyKey}`,
         ]);
         const policy = await repository.findOneOrFail({
-          where: { organizationId, id: policyVersionId },
+          where: { id: policyVersionId },
           lock: { mode: "pessimistic_write" },
         });
         const removed = await manager
           .getRepository(DocumentRemovalEntity)
-          .existsBy({ organizationId, documentId: policyVersionId });
+          .existsBy({ documentId: policyVersionId });
         if (removed)
           throwError(
             410,
@@ -288,8 +268,8 @@ const createPolicyGovernanceRepository = ({
           .getRepository(AuditEntity)
           .createQueryBuilder("audit")
           .where(
-            "audit.organizationId=:organizationId AND audit.resourceId=:policyVersionId AND audit.details->>'requestKey'=:operationKey",
-            { organizationId, policyVersionId, operationKey },
+            "audit.resourceId=:policyVersionId AND audit.details->>'requestKey'=:operationKey",
+            { policyVersionId, operationKey },
           )
           .getOne();
         if (replay) {
@@ -312,10 +292,10 @@ const createPolicyGovernanceRepository = ({
             throwError(409, CONFLICT.code, CONFLICT.message);
           const document = await manager
             .getRepository(DocumentEntity)
-            .findOneBy({ organizationId, id: policyVersionId });
+            .findOneBy({ id: policyVersionId });
           const metadata = await manager
             .getRepository(PolicyMetadataEntity)
-            .findOneBy({ organizationId, documentId: policyVersionId });
+            .findOneBy({ documentId: policyVersionId });
           if (
             expectedMetadataRevision !== undefined &&
             metadata?.revision !== expectedMetadataRevision
@@ -336,30 +316,28 @@ const createPolicyGovernanceRepository = ({
             .innerJoin(
               PolicyChunkAcceptanceEntity,
               "acceptance",
-              "acceptance.organization_id=run.organization_id AND acceptance.chunk_run_id=run.id",
+              "acceptance.chunk_run_id=run.id",
             )
             .innerJoin(
               PolicyEmbeddingRunEntity,
               "embedding",
-              "embedding.organization_id=run.organization_id AND embedding.chunk_run_id=run.id AND embedding.acceptance_id=acceptance.id AND embedding.status='EMBEDDED'",
+              "embedding.chunk_run_id=run.id AND embedding.acceptance_id=acceptance.id AND embedding.status='EMBEDDED'",
             )
             .where(
-              "run.organization_id=:organizationId AND run.policy_version_id=:policyVersionId AND run.status=:status",
+              "run.policy_version_id=:policyVersionId AND run.status=:status",
               {
-                organizationId,
                 policyVersionId,
                 status: ChunkRunStatus.CHUNKED,
               },
             )
             .andWhere(
-              "acceptance.id=(SELECT a.id FROM underwriting.policy_chunk_acceptances a JOIN underwriting.policy_chunk_runs ar ON ar.organization_id=a.organization_id AND ar.id=a.chunk_run_id WHERE a.organization_id=:organizationId AND ar.document_id=:policyVersionId ORDER BY a.created_at DESC,a.id DESC LIMIT 1)",
-              { organizationId, policyVersionId },
+              "acceptance.id=(SELECT a.id FROM underwriting.policy_chunk_acceptances a JOIN underwriting.policy_chunk_runs ar ON ar.id=a.chunk_run_id WHERE ar.document_id=:policyVersionId ORDER BY a.created_at DESC,a.id DESC LIMIT 1)",
+              { policyVersionId },
             )
             .getCount();
           if (!sources) throwError(422, REVIEW.code, REVIEW.message);
           const approved = await repository.find({
             where: {
-              organizationId,
               policyKey: policy.policyKey,
               status: PolicyStatus.APPROVED,
             },
@@ -380,12 +358,8 @@ const createPolicyGovernanceRepository = ({
             (!latest.effectiveTo || latest.effectiveTo >= effectiveFrom)
           )
             supersedesVersionId = latest.id;
-          await db.query(
-            "SELECT set_config('app.policy_approval_mode',$1,true)",
-            [allowSelfPolicyApproval ? "shared_operator" : "independent"],
-          );
           await repository.update(
-            { organizationId, id: policyVersionId },
+            { id: policyVersionId },
             {
               status: PolicyStatus.APPROVED,
               effectiveFrom,
@@ -399,7 +373,7 @@ const createPolicyGovernanceRepository = ({
           if (policy.status !== PolicyStatus.APPROVED)
             throwError(409, CONFLICT.code, CONFLICT.message);
           await repository.update(
-            { organizationId, id: policyVersionId },
+            { id: policyVersionId },
             { status: PolicyStatus.RETIRED, retiredAt: new Date() },
           );
         } else if (action === PolicyAction.REJECT) {
@@ -410,23 +384,22 @@ const createPolicyGovernanceRepository = ({
           )
             throwError(409, CONFLICT.code, CONFLICT.message);
           await repository.update(
-            { organizationId, id: policyVersionId },
+            { id: policyVersionId },
             { status: PolicyStatus.REJECTED },
           );
         } else if (action === PolicyAction.REQUEST_CORRECTION) {
           const metadata = await manager
             .getRepository(PolicyMetadataEntity)
-            .findOneBy({ organizationId, documentId: policyVersionId });
+            .findOneBy({ documentId: policyVersionId });
           if (!metadata || policy.status !== PolicyStatus.DRAFT)
             throwError(409, CONFLICT.code, CONFLICT.message);
           await repository.update(
-            { organizationId, id: policyVersionId },
+            { id: policyVersionId },
             { status: PolicyStatus.CORRECTION_REQUESTED },
           );
         } else
           throwError(400, "INVALID_POLICY_TRANSITION", "Unknown policy action");
         const updated = await repository.findOneByOrFail({
-          organizationId,
           id: policyVersionId,
         });
         await recordAuditEvent({

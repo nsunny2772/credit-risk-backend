@@ -1,5 +1,6 @@
 import { v5 as uuid } from "uuid";
 
+import { UUID_NAMESPACE } from "@constants/operator.constants";
 import { REPORT_FORMAT, ReportStatus } from "@constants/report.constants";
 import { ReviewState } from "@constants/review.constants";
 import { AssessmentReportEntity } from "@src/entities/assessmentReport.entity";
@@ -8,7 +9,7 @@ import { PolicyRuleEvaluationEntity } from "@src/entities/policyRuleEvaluation.e
 import { PolicyRuleSetEntity } from "@src/entities/policyRuleSet.entity";
 import { readReviewSnapshot } from "@repositories/review.repository";
 import { recordAuditEvent } from "@repositories/audit.repository";
-import createTenantService from "@services/tenant.service";
+import createSessionService from "@services/session.service";
 import type {
   ReportDependencies,
   ReportPreparedInput,
@@ -22,31 +23,23 @@ import { throwError } from "@utils/throw-error";
 const createReportRepository = ({
   database,
 }: Pick<ReportDependencies, "database">) => {
-  const sessions = createTenantService(database);
+  const sessions = createSessionService(database);
   const prepare = async ({
     identity,
-    organizationId,
     id,
     assessmentId,
     requestKey,
     storageNamespace,
   }: ReportPreparedInput) => {
-    const result = await sessions.authorized({
-      identity,
-      organizationId,
-      allowed: ["owner", "admin", "analyst", "reviewer"],
+    const result = await sessions.run({
       run: async (db, actor) => {
         await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
-          `${organizationId}:${assessmentId}:reports`,
+          `reports:${assessmentId}`,
         ]);
         const manager = requireEntityManager(db);
         const repository = manager.getRepository(AssessmentReportEntity);
-        const reportId = uuid(
-          `report:${identity.subject}:${requestKey}`,
-          organizationId,
-        );
+        const reportId = uuid(`report:${identity.subject}:${requestKey}`, UUID_NAMESPACE);
         const existing = await repository.findOneBy({
-          organizationId,
           id: reportId,
         });
         if (existing) {
@@ -63,7 +56,6 @@ const createReportRepository = ({
         }
         const source = await readReviewSnapshot({
           manager,
-          organizationId,
           applicationId: id,
           assessmentId,
         });
@@ -83,14 +75,12 @@ const createReportRepository = ({
           );
         const metric = decision.metricRunId
           ? await manager.getRepository(FinancialMetricRunEntity).findOneBy({
-              organizationId,
               id: decision.metricRunId,
               applicationId: id,
             })
           : null;
         const evaluation = decision.ruleEvaluationId
           ? await manager.getRepository(PolicyRuleEvaluationEntity).findOneBy({
-              organizationId,
               id: decision.ruleEvaluationId,
               assessmentId,
             })
@@ -98,7 +88,7 @@ const createReportRepository = ({
         const ruleSet = evaluation?.ruleSetId
           ? await manager
               .getRepository(PolicyRuleSetEntity)
-              .findOneBy({ organizationId, id: evaluation.ruleSetId })
+              .findOneBy({ id: evaluation.ruleSetId })
           : null;
         const { application, policy } = source;
         const snapshot: ReportSnapshot = {
@@ -154,12 +144,11 @@ const createReportRepository = ({
           warnings: decision.warnings,
         };
         const latest = await repository.findOne({
-          where: { organizationId, assessmentId },
+          where: { assessmentId },
           order: { version: "DESC" },
         });
         const version = (latest?.version ?? 0) + 1;
         await repository.insert({
-          organizationId,
           id: reportId,
           applicationId: id,
           assessmentId,
@@ -178,7 +167,6 @@ const createReportRepository = ({
           details: { assessmentId, reviewEventId: decision.id, version },
         });
         const record = await repository.findOneByOrFail({
-          organizationId,
           id: reportId,
         });
         return record;
@@ -187,21 +175,15 @@ const createReportRepository = ({
     return result;
   };
   const find = async ({
-    identity,
-    organizationId,
     id,
     assessmentId,
     reportId,
   }: ReportSelection) => {
-    const result = await sessions.authorized({
-      identity,
-      organizationId,
-      allowed: ["owner", "admin", "analyst", "reviewer"],
+    const result = await sessions.run({
       run: async (db) => {
         const record = await requireEntityManager(db)
           .getRepository(AssessmentReportEntity)
           .findOneBy({
-            organizationId,
             id: reportId,
             applicationId: id,
             assessmentId,
@@ -213,24 +195,18 @@ const createReportRepository = ({
     return result;
   };
   const complete = async ({
-    identity,
-    organizationId,
     id,
     assessmentId,
     reportId,
     sha256,
   }: ReportSelection & { sha256: string }) => {
-    await sessions.authorized({
-      identity,
-      organizationId,
-      allowed: ["owner", "admin", "analyst", "reviewer"],
+    await sessions.run({
       run: async (db, actor) => {
         const repository = requireEntityManager(db).getRepository(
           AssessmentReportEntity,
         );
         const record = await repository.findOne({
           where: {
-            organizationId,
             id: reportId,
             applicationId: id,
             assessmentId,
@@ -248,7 +224,7 @@ const createReportRepository = ({
           return;
         }
         await repository.update(
-          { organizationId, id: reportId },
+          { id: reportId },
           { status: ReportStatus.READY, sha256 },
         );
         await recordAuditEvent({
@@ -262,20 +238,15 @@ const createReportRepository = ({
     });
   };
   const list = async ({
-    identity,
-    organizationId,
     id,
     assessmentId,
   }: AssessmentSelectionInput) => {
-    const result = await sessions.authorized({
-      identity,
-      organizationId,
-      allowed: ["owner", "admin", "analyst", "reviewer"],
+    const result = await sessions.run({
       run: async (db) => {
         const rows = await requireEntityManager(db)
           .getRepository(AssessmentReportEntity)
           .find({
-            where: { organizationId, applicationId: id, assessmentId },
+            where: { applicationId: id, assessmentId },
             order: { version: "DESC" },
             take: 50,
           });

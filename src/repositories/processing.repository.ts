@@ -1,3 +1,4 @@
+import { UUID_NAMESPACE } from "@constants/operator.constants";
 import { In, Not } from "typeorm";
 import { v5 as policyId } from "uuid";
 
@@ -22,7 +23,7 @@ import type {
   ProcessPolicyDocumentJob,
   RegisterProcessingInput,
 } from "@src/types/job.types";
-import createTenantService from "@services/tenant.service";
+import createSessionService from "@services/session.service";
 import { mapDocumentEntity } from "@utils/document-entity";
 import { requireEntityManager } from "@utils/entity-manager";
 import { throwError } from "@utils/throw-error";
@@ -34,8 +35,7 @@ export const registerDocumentProcessing = async ({
 }: RegisterProcessingInput) => {
   if (document.type !== DocumentType.POLICY) return;
   const payload = {
-    tenantId: document.organizationId,
-    policyId: policyId(document.policyKey!, document.organizationId),
+    policyId: policyId(document.policyKey!, UUID_NAMESPACE),
     policyVersionId: document.id,
     documentId: document.id,
   };
@@ -45,7 +45,6 @@ export const registerDocumentProcessing = async ({
     .createQueryBuilder()
     .insert()
     .values({
-      organizationId: payload.tenantId,
       documentId: payload.documentId,
       policyId: payload.policyId,
       policyVersionId: payload.policyVersionId,
@@ -57,27 +56,21 @@ export const registerDocumentProcessing = async ({
 const createProcessingRepository = ({
   database,
 }: ProcessingRepositoryDependencies): ProcessingRepository => {
-  const tenants = createTenantService(database);
+  const sessions = createSessionService(database);
   const getPayload = async ({
-    identity,
-    organizationId,
     documentId,
   }: ProcessingEnqueueInput) => {
-    const payload = await tenants.authorized({
-      identity: identity,
-      organizationId: organizationId,
-      allowed: ["owner", "admin"],
+    const payload = await sessions.run({
       run: async (db) => {
         const record = await requireEntityManager(db)
           .getRepository(ProcessingEntity)
-          .findOneBy({ organizationId, documentId });
+          .findOneBy({ documentId });
         if (!record) {
           const { code, message } = INVALID_DOCUMENT;
           throwError(409, code, message);
         }
         const { policyId, policyVersionId } = record;
         return {
-          tenantId: organizationId,
           documentId,
           policyId,
           policyVersionId,
@@ -86,34 +79,24 @@ const createProcessingRepository = ({
     });
     return payload;
   };
-  const markQueued = async ({
-    identity,
-    organizationId,
-    documentId,
-  }: ProcessingEnqueueInput) => {
-    await tenants.authorized({
-      identity: identity,
-      organizationId: organizationId,
-      allowed: ["owner", "admin"],
+  const markQueued = async ({ documentId }: ProcessingEnqueueInput) => {
+    await sessions.run({
       run: async (db) => {
         await requireEntityManager(db)
           .getRepository(ProcessingEntity)
           .update(
-            { organizationId, documentId, status: ProcessingStatus.UPLOADED },
+            { documentId, status: ProcessingStatus.UPLOADED },
             { status: ProcessingStatus.QUEUED, updatedAt: new Date() },
           );
       },
     });
   };
   const begin = async ({ payload, token, attempt }: ProcessingAttemptInput) => {
-    const document = await tenants.session({
-      identity: { subject: "background-worker" },
-      organizationId: payload.tenantId,
+    const document = await sessions.run({
       run: async (db) => {
         const manager = requireEntityManager(db);
         if (
           await manager.getRepository(DocumentRemovalEntity).existsBy({
-            organizationId: payload.tenantId,
             documentId: payload.documentId,
           })
         )
@@ -121,7 +104,6 @@ const createProcessingRepository = ({
         const processing = manager.getRepository(ProcessingEntity);
         const record = await processing.findOne({
           where: {
-            organizationId: payload.tenantId,
             documentId: payload.documentId,
             policyVersionId: payload.policyVersionId,
             policyId: payload.policyId,
@@ -134,13 +116,11 @@ const createProcessingRepository = ({
           throwError(409, code, message);
         }
         const original = await manager.getRepository(DocumentEntity).findOneBy({
-          organizationId: payload.tenantId,
           id: payload.documentId,
         });
         const version = await manager
           .getRepository(PolicyVersionEntity)
           .findOneBy({
-            organizationId: payload.tenantId,
             id: payload.policyVersionId,
           });
         if (
@@ -148,8 +128,7 @@ const createProcessingRepository = ({
           !version ||
           original.type !== DocumentType.POLICY ||
           original.status !== DocumentStatus.STORED ||
-          policyId(original.policyKey!, original.organizationId) !==
-            payload.policyId ||
+          policyId(original.policyKey!, UUID_NAMESPACE) !== payload.policyId ||
           version.originalObjectKey !== original.objectKey ||
           version.originalSha256 !== original.sha256 ||
           (!original.uploadFirst &&
@@ -163,7 +142,6 @@ const createProcessingRepository = ({
           .getRepository(PolicyExtractionEntity)
           .findOne({
             where: {
-              organizationId: payload.tenantId,
               documentId: payload.documentId,
             },
             order: { requestedAt: "DESC" },
@@ -180,7 +158,7 @@ const createProcessingRepository = ({
         )
           return null;
         await processing.update(
-          { organizationId: payload.tenantId, documentId: payload.documentId },
+          { documentId: payload.documentId },
           {
             status: ProcessingStatus.PROCESSING,
             attempt,
@@ -204,15 +182,12 @@ const createProcessingRepository = ({
     status,
     errorCategory,
   }: ProcessingFinishInput) => {
-    await tenants.session({
-      identity: { subject: "background-worker" },
-      organizationId: payload.tenantId,
+    await sessions.run({
       run: async (db) => {
         await requireEntityManager(db)
           .getRepository(ProcessingEntity)
           .update(
             {
-              organizationId: payload.tenantId,
               documentId: payload.documentId,
               attemptToken: token,
               status: Not(
@@ -234,15 +209,12 @@ const createProcessingRepository = ({
     });
   };
   const failTerminal = async (payload: ProcessPolicyDocumentJob) => {
-    await tenants.session({
-      identity: { subject: "background-worker" },
-      organizationId: payload.tenantId,
+    await sessions.run({
       run: async (db) => {
         await requireEntityManager(db)
           .getRepository(ProcessingEntity)
           .update(
             {
-              organizationId: payload.tenantId,
               documentId: payload.documentId,
               policyVersionId: payload.policyVersionId,
               policyId: payload.policyId,

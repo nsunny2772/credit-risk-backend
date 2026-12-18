@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import { v4 as uuid, v5 as stableUUID } from "uuid";
 
+import { UUID_NAMESPACE } from "@constants/operator.constants";
 import { ChunkRunStatus } from "@constants/chunking.constants";
 import { RuleSetStatus as Status } from "@constants/policy-rules.constants";
 import { ruleSetSchema } from "@models/policy-rules.model";
@@ -14,7 +15,7 @@ import { PolicyChunkAcceptanceEntity } from "@src/entities/policyChunkAcceptance
 import { UnderwritingAssessmentEntity } from "@src/entities/underwritingAssessment.entity";
 import { FinancialMetricRunEntity } from "@src/entities/financialMetricRun.entity";
 import createPolicyGovernanceRepository from "@repositories/policyGovernance.repository";
-import createTenantService from "@services/tenant.service";
+import createSessionService from "@services/session.service";
 import { recordAuditEvent } from "@repositories/audit.repository";
 import type {
   PolicyRulesDependencies,
@@ -33,33 +34,29 @@ const createPolicyRulesRepository = ({
   database,
   allowSelfPolicyApproval = false,
 }: PolicyRulesDependencies) => {
-  const tenants = createTenantService(database);
+  const sessions = createSessionService(database);
   const create = async ({
     identity,
-    organizationId,
     policyVersionId,
     definition,
     requestKey,
   }: RuleSetCreation) => {
     const parsed = ruleSetSchema.parse(definition);
-    const result = await tenants.authorized({
-      identity,
-      organizationId,
-      allowed: ["owner", "admin", "analyst"],
+    const result = await sessions.run({
       run: async (db, actor) => {
         const manager = requireEntityManager(db);
         const repository = manager.getRepository(PolicyRuleSetEntity);
         const id = stableUUID(
           `rules:${identity.subject}:${requestKey}`,
-          organizationId,
+          UUID_NAMESPACE,
         );
         const requestHash = createHash("sha256")
           .update(JSON.stringify({ policyVersionId, definition: parsed }))
           .digest("hex");
         await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
-          `${organizationId}:${id}`,
+          id,
         ]);
-        const existing = await repository.findOneBy({ organizationId, id });
+        const existing = await repository.findOneBy({ id });
         if (existing) {
           if (existing.requestHash !== requestHash)
             throwError(
@@ -73,7 +70,7 @@ const createPolicyRulesRepository = ({
         for (const rule of parsed.rules) {
           const chunk = await manager
             .getRepository(PolicyDocumentChunkEntity)
-            .findOneBy({ organizationId, id: rule.source.chunkId });
+            .findOneBy({ id: rule.source.chunkId });
           if (!chunk || !chunk.text.includes(rule.source.quote))
             throwError(
               422,
@@ -83,14 +80,13 @@ const createPolicyRulesRepository = ({
           const source = await manager
             .getRepository(PolicyChunkRunEntity)
             .findOneBy({
-              organizationId,
               id: chunk.runId,
               policyVersionId,
               status: ChunkRunStatus.CHUNKED,
             });
           const accepted = await manager
             .getRepository(PolicyChunkAcceptanceEntity)
-            .findOneBy({ organizationId, chunkRunId: chunk.runId });
+            .findOneBy({ chunkRunId: chunk.runId });
           if (!source || !accepted)
             throwError(
               422,
@@ -111,7 +107,6 @@ const createPolicyRulesRepository = ({
           });
         }
         await repository.insert({
-          organizationId,
           id,
           policyVersionId,
           version: parsed.version,
@@ -127,26 +122,21 @@ const createPolicyRulesRepository = ({
           resourceId: id,
           details: { policyVersionId, version: parsed.version },
         });
-        const record = await repository.findOneByOrFail({ organizationId, id });
+        const record = await repository.findOneByOrFail({ id });
         return record;
       },
     });
     return result;
   };
   const list = async ({
-    identity,
-    organizationId,
     policyVersionId,
   }: Omit<RuleSetSelection, "ruleSetId">) => {
-    const result = await tenants.authorized({
-      identity,
-      organizationId,
-      allowed: ["owner", "admin", "analyst", "reviewer"],
+    const result = await sessions.run({
       run: async (db) => {
         const ruleSets = await requireEntityManager(db)
           .getRepository(PolicyRuleSetEntity)
           .find({
-            where: { organizationId, policyVersionId },
+            where: { policyVersionId },
             order: { createdAt: "DESC", id: "DESC" },
             take: 50,
           });
@@ -156,34 +146,25 @@ const createPolicyRulesRepository = ({
     return result;
   };
   const transition = async ({
-    identity,
-    organizationId,
     policyVersionId,
     ruleSetId,
     action,
     reason,
   }: RuleSetTransition) => {
-    const result = await tenants.authorized({
-      identity,
-      organizationId,
-      allowed:
-        action === "activate"
-          ? ["owner", "admin"]
-          : ["owner", "admin", "reviewer"],
+    const result = await sessions.run({
       run: async (db, actor) => {
         await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
-          `${organizationId}:${policyVersionId}:active-rules`,
+          `${policyVersionId}:active-rules`,
         ]);
         const manager = requireEntityManager(db);
         const repository = manager.getRepository(PolicyRuleSetEntity);
         const record = await repository.findOne({
-          where: { organizationId, id: ruleSetId, policyVersionId },
+          where: { id: ruleSetId, policyVersionId },
           lock: { mode: "pessimistic_write" },
         });
         const policy = await manager
           .getRepository(PolicyVersionEntity)
           .findOneBy({
-            organizationId,
             id: policyVersionId,
             status: "approved",
           });
@@ -204,7 +185,7 @@ const createPolicyRulesRepository = ({
               "An independent reviewer must review a candidate rule set",
             );
           await repository.update(
-            { organizationId, id: ruleSetId },
+            { id: ruleSetId },
             {
               status: Status.REVIEWED,
               reviewedBy: actor.subject,
@@ -219,11 +200,11 @@ const createPolicyRulesRepository = ({
               "Only a reviewed rule set can become active",
             );
           await repository.update(
-            { organizationId, policyVersionId, status: Status.ACTIVE },
+            { policyVersionId, status: Status.ACTIVE },
             { status: Status.RETIRED },
           );
           await repository.update(
-            { organizationId, id: ruleSetId },
+            { id: ruleSetId },
             {
               status: Status.ACTIVE,
               activatedBy: actor.subject,
@@ -239,7 +220,6 @@ const createPolicyRulesRepository = ({
           details: { policyVersionId, reason },
         });
         const updated = await repository.findOneByOrFail({
-          organizationId,
           id: ruleSetId,
         });
         return updated;
@@ -248,27 +228,21 @@ const createPolicyRulesRepository = ({
     return result;
   };
   const evaluate = async ({
-    identity,
-    organizationId,
     id,
     assessmentId,
     ruleSetId,
   }: RuleEvaluationInput) => {
-    const result = await tenants.authorized({
-      identity,
-      organizationId,
-      allowed: ["owner", "admin", "analyst", "reviewer"],
+    const result = await sessions.run({
       run: async (db, actor) => {
         const manager = requireEntityManager(db);
         const assessment = await manager
           .getRepository(UnderwritingAssessmentEntity)
-          .findOneBy({ organizationId, id: assessmentId, applicationId: id });
+          .findOneBy({ id: assessmentId, applicationId: id });
         if (!assessment)
           throwError(404, "ASSESSMENT_NOT_FOUND", "Assessment not found");
         const policy = await manager
           .getRepository(PolicyVersionEntity)
           .findOneBy({
-            organizationId,
             id: assessment.policyVersionId,
             status: "approved",
           });
@@ -276,7 +250,6 @@ const createPolicyRulesRepository = ({
           .getRepository(PolicyRuleSetEntity)
           .findOne({
             where: {
-              organizationId,
               policyVersionId: assessment.policyVersionId,
               status: Status.ACTIVE,
               ...(ruleSetId ? { id: ruleSetId } : {}),
@@ -290,7 +263,6 @@ const createPolicyRulesRepository = ({
           );
         const metric = assessment.metricRunId
           ? await manager.getRepository(FinancialMetricRunEntity).findOneBy({
-              organizationId,
               id: assessment.metricRunId,
               applicationId: id,
               applicationRevision: assessment.applicationRevision,
@@ -311,7 +283,6 @@ const createPolicyRulesRepository = ({
             : null;
         const evaluationId = uuid();
         await manager.getRepository(PolicyRuleEvaluationEntity).insert({
-          organizationId,
           id: evaluationId,
           assessmentId,
           ruleSetId: ruleSet?.id ?? null,
@@ -343,26 +314,21 @@ const createPolicyRulesRepository = ({
     return result;
   };
   const evaluations = async ({
-    identity,
-    organizationId,
     id,
     assessmentId,
   }: AssessmentSelectionInput) => {
-    const result = await tenants.authorized({
-      identity,
-      organizationId,
-      allowed: ["owner", "admin", "analyst", "reviewer"],
+    const result = await sessions.run({
       run: async (db) => {
         const manager = requireEntityManager(db);
         const assessment = await manager
           .getRepository(UnderwritingAssessmentEntity)
-          .findOneBy({ organizationId, id: assessmentId, applicationId: id });
+          .findOneBy({ id: assessmentId, applicationId: id });
         if (!assessment)
           throwError(404, "ASSESSMENT_NOT_FOUND", "Assessment not found");
         const rows = await manager
           .getRepository(PolicyRuleEvaluationEntity)
           .find({
-            where: { organizationId, assessmentId },
+            where: { assessmentId },
             order: { createdAt: "DESC", id: "DESC" },
             take: 20,
           });
