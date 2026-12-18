@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { IsNull, Not } from "typeorm";
 
+import { POLICY_ASSEMBLY } from "@constants/policy-assembly.constants";
 import { POLICY_EXTRACTION } from "@constants/policy-extraction.constants";
 import { POLICY_QUEUE } from "@constants/policy-queue.constants";
 import { DOCUMENT_ERRORS } from "@constants/document-errors.constants";
@@ -208,6 +209,7 @@ const createPolicyDocumentService = (
           PolicyProcessingStep.INSPECTION,
           PolicyProcessingStep.EXTRACTION,
           PolicyProcessingStep.ASSEMBLY,
+          PolicyProcessingStep.CHUNKING,
         ].includes(document.currentStep)
       ) {
         const { code, message } = DOCUMENT_ERRORS.DOCUMENT_NOT_RETRYABLE;
@@ -215,17 +217,20 @@ const createPolicyDocumentService = (
       }
       const resumeStep =
         document.currentStep === PolicyProcessingStep.EXTRACTION ||
-        document.currentStep === PolicyProcessingStep.ASSEMBLY
+        document.currentStep === PolicyProcessingStep.ASSEMBLY ||
+        document.currentStep === PolicyProcessingStep.CHUNKING
           ? document.currentStep
           : null;
       document.processStatus = PolicyProcessingStatus.PENDING;
       document.currentStep = resumeStep;
       document.progressPercentage =
-        resumeStep === PolicyProcessingStep.ASSEMBLY
-          ? POLICY_EXTRACTION.PROGRESS_END
-          : resumeStep === PolicyProcessingStep.EXTRACTION
-            ? POLICY_QUEUE.INSPECTION_PROGRESS_MAX
-            : 0;
+        resumeStep === PolicyProcessingStep.CHUNKING
+          ? POLICY_ASSEMBLY.PROGRESS_END
+          : resumeStep === PolicyProcessingStep.ASSEMBLY
+            ? POLICY_EXTRACTION.PROGRESS_END
+            : resumeStep === PolicyProcessingStep.EXTRACTION
+              ? POLICY_QUEUE.INSPECTION_PROGRESS_MAX
+              : 0;
       document.processedPages =
         resumeStep === PolicyProcessingStep.EXTRACTION
           ? (document.pageCount ?? 0)

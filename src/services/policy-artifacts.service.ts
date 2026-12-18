@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { StringDecoder } from "node:string_decoder";
 
 import {
   AbortMultipartUploadCommand,
@@ -16,7 +17,10 @@ import {
   POLICY_ASSEMBLY,
   POLICY_ASSEMBLY_ERRORS,
 } from "@constants/policy-assembly.constants";
+import { POLICY_CHUNKING_ERRORS } from "@constants/policy-chunking.constants";
 import { POLICY_EXTRACTION } from "@constants/policy-extraction.constants";
+import { InvalidPolicyChunkingError } from "@utils/policy-chunking-error";
+import type { PolicyChunkingReport } from "@src/types/policy-chunking.types";
 import { InvalidPolicyAssemblyError } from "@utils/policy-assembly-error";
 import { POLICY_CLASSIFICATION } from "@constants/policy-classification.constants";
 import { POLICY_PROCESSING_ERRORS } from "@constants/policy-queue.constants";
@@ -384,6 +388,121 @@ export const savePolicyAssemblyReport = async (
   report: PolicyAssemblyReport,
 ) => {
   const key = directory(sourceKey) + "assembly-v1-" + sourceSha256 + ".json";
+  await savePolicyArtifact({
+    bucket,
+    region,
+    key,
+    body: JSON.stringify(report),
+  });
+};
+
+export const readPolicyChunkSource = async function* ({
+  bucket,
+  region,
+  sourceKey,
+  sourceSha256,
+}: PolicyRangeArtifactsInput) {
+  const client = new S3Client({ region });
+  try {
+    const key = directory(sourceKey) + "assembly-v1-" + sourceSha256 + ".json";
+    const reportObject = await client.send(
+      new GetObjectCommand({ Bucket: bucket, Key: key }),
+    );
+    if (!reportObject.Body)
+      throw new InvalidPolicyChunkingError(
+        POLICY_CHUNKING_ERRORS.INVALID_SOURCE,
+      );
+    const parsed = assemblyReportSchema.safeParse(
+      JSON.parse(await reportObject.Body.transformToString()),
+    );
+    if (!parsed.success)
+      throw new InvalidPolicyChunkingError(
+        POLICY_CHUNKING_ERRORS.INVALID_SOURCE,
+      );
+    const report = parsed.data;
+    const expectedKey =
+      directory(sourceKey) + "assembled-v1-" + sourceSha256 + ".jsonl";
+    if (
+      report.sourceSha256 !== sourceSha256 ||
+      report.artifactKey !== expectedKey
+    )
+      throw new InvalidPolicyChunkingError(
+        POLICY_CHUNKING_ERRORS.INVALID_SOURCE,
+      );
+    const object = await client.send(
+      new GetObjectCommand({ Bucket: bucket, Key: expectedKey }),
+    );
+    if (!object.Body)
+      throw new InvalidPolicyChunkingError(
+        POLICY_CHUNKING_ERRORS.INVALID_SOURCE,
+      );
+    const hash = createHash("sha256");
+    const decoder = new StringDecoder("utf8");
+    let pending = "";
+    let count = 0;
+    for await (const bytes of object.Body as AsyncIterable<Uint8Array>) {
+      hash.update(bytes);
+      pending += decoder.write(Buffer.from(bytes));
+      let newline = pending.indexOf("\n");
+      while (newline >= 0) {
+        const line = pending.slice(0, newline);
+        pending = pending.slice(newline + 1);
+        let value: unknown;
+        try {
+          value = JSON.parse(line);
+        } catch {
+          throw new InvalidPolicyChunkingError(
+            POLICY_CHUNKING_ERRORS.INVALID_SOURCE,
+          );
+        }
+        const page = chunkSourcePageSchema.safeParse(value);
+        if (!page.success || page.data.page !== ++count)
+          throw new InvalidPolicyChunkingError(
+            POLICY_CHUNKING_ERRORS.INVALID_SOURCE,
+          );
+        yield { page: page.data, report };
+        newline = pending.indexOf("\n");
+      }
+    }
+    pending += decoder.end();
+    if (
+      pending.trim() ||
+      count !== report.pageCount ||
+      hash.digest("hex") !== report.artifactSha256
+    )
+      throw new InvalidPolicyChunkingError(
+        POLICY_CHUNKING_ERRORS.INVALID_SOURCE,
+      );
+  } finally {
+    client.destroy();
+  }
+};
+
+const assemblyReportSchema = z.object({
+  schemaVersion: z.literal(1),
+  documentId: z.string(),
+  sourceSha256: z.string(),
+  pageCount: z.number().int().positive(),
+  artifactKey: z.string(),
+  artifactSha256: z.string().regex(/^[a-f0-9]{64}$/),
+});
+
+const chunkSourcePageSchema = z.object({
+  page: z.number().int().positive(),
+  text: z.string(),
+  blocks: z.array(
+    z.object({
+      type: z.string(),
+      lines: z.array(z.object({ text: z.string() })).optional(),
+    }),
+  ),
+});
+
+export const savePolicyChunkingReport = async (
+  { bucket, region, sourceKey, sourceSha256 }: PolicyRangeArtifactsInput,
+  report: PolicyChunkingReport,
+) => {
+  const key = directory(sourceKey) + "chunking-v1-" + sourceSha256 + ".json";
   await savePolicyArtifact({
     bucket,
     region,
