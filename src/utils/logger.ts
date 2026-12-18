@@ -18,15 +18,8 @@ export const createLogger = (level: string) => {
     (process.env.NODE_ENV ?? "development") === "development" &&
     level !== LogLevel.SILENT
   ) {
-    const fileName = process.argv.some((argument) =>
-      argument.includes("workerService/"),
-    )
-      ? "worker.log"
-      : "api.log";
     localFileTransport ??= new winston.transports.File({
-      filename: fileURLToPath(
-        new URL(`../../logs/${fileName}`, import.meta.url),
-      ),
+      filename: fileURLToPath(new URL("../../logs/api.log", import.meta.url)),
       maxsize: LOCAL_LOG_MAX_BYTES,
       maxFiles: LOCAL_LOG_MAX_FILES,
       tailable: true,

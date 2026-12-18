@@ -1,9 +1,7 @@
 import { Router } from "express";
 
-import { createDependencyHealthRoutes } from "@routes/dependency-health.routes";
 import { loadConfig } from "@config";
 import type { RoutesInput } from "@src/types/routes.types";
-import { createUnderwritingRoutes } from "@routes/underwriting.routes";
 import { createAssessmentRoutes } from "@routes/assessment.routes";
 import { createBorrowerRoutes } from "@routes/borrower.routes";
 import { createEvidenceRequestRoutes } from "@routes/evidence-request.routes";
@@ -16,33 +14,9 @@ import { createInvestigationRoutes } from "@routes/investigation.routes";
 export const createRoutes = ({
   database,
   config = loadConfig(),
-  producer,
-  events,
 }: RoutesInput) => {
   const router = Router();
   router.use("/health", createHealthRoutes(database));
-  router.use(
-    "/health/dependencies",
-    createDependencyHealthRoutes({ database, producer }),
-  );
-  router.get("/api/platform", (_request, response) =>
-    response.json({
-      mode: config.applicationMode,
-      authentication:
-        config.applicationMode === "underwriting"
-          ? "local_operator"
-          : "not_configured",
-      operatorVerified: false,
-      retrieval: "pgvector",
-    }),
-  );
-  if (config.applicationMode === "underwriting") {
-    router.use(
-      "/api/workbench",
-      createUnderwritingRoutes({ database, config, producer, events }),
-    );
-    return router;
-  }
   router.use("/api", createBorrowerRoutes(database));
   router.use("/api", createAssessmentRoutes(database));
   router.use("/api", createInvestigationRoutes(database, config));
