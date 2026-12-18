@@ -13,4 +13,5 @@ export enum PolicyProcessingStep {
   EMBEDDING = "embedding",
   INDEX_VERIFICATION = "index_verification",
   PUBLISHING = "publishing",
+  ASSEMBLY = "assembly",
 }

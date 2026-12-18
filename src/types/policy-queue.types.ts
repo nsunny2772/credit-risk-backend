@@ -2,6 +2,8 @@ import type { PolicyPageClassification } from "@src/types/policy-classification.
 
 export interface PolicyInspectionJob {
   documentId: string;
+  rangeIndex?: number;
+  generation?: number;
 }
 
 export interface PdfInspectionProgress {

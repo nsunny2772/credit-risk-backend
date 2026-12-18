@@ -7,9 +7,11 @@ import {
   createBackgroundJobFailures,
   enqueueOrRetryBackgroundJob,
 } from "@services/background-job-failures.service";
+import { POLICY_EXTRACTION } from "@constants/policy-extraction.constants";
 import { POLICY_QUEUE } from "@constants/policy-queue.constants";
 import createDocumentRepository from "@repositories/document.repository";
 import { createPolicyProcessingService } from "@services/policy-processing.service";
+import { createPolicyRangeProcessingService } from "@services/policy-range-processing.service";
 import { createPolicyQueue } from "@services/policy-queue.service";
 import { InvalidPolicyPdfError } from "@services/pdf-inspection.service";
 import type { PolicyInspectionJob } from "@src/types/policy-queue.types";
@@ -33,6 +35,11 @@ const service = createPolicyProcessingService(
   config.s3BucketName,
   config.awsRegion,
 );
+const rangeService = createPolicyRangeProcessingService(
+  createDocumentRepository(database),
+  config.s3BucketName,
+  config.awsRegion,
+);
 const failures = createBackgroundJobFailures({
   queue,
   streamKey: "{" + queue.qualifiedName + "}:dlq",
@@ -44,6 +51,22 @@ const worker = new Worker<PolicyInspectionJob>(
   POLICY_QUEUE.NAME,
   async (job) => {
     try {
+      if (job.name === POLICY_EXTRACTION.RANGE_JOB) {
+        if (
+          job.data.rangeIndex === undefined ||
+          job.data.generation === undefined
+        )
+          throw new UnrecoverableError(BACKGROUND_JOBS.PERMANENT_FAILURE);
+        await rangeService.processRange(
+          {
+            documentId: job.data.documentId,
+            rangeIndex: job.data.rangeIndex,
+            generation: job.data.generation,
+          },
+          job.attemptsMade + 1 >= POLICY_QUEUE.ATTEMPTS,
+        );
+        return;
+      }
       const result = await service.processDocument(
         job.data.documentId,
         job.attemptsMade + 1 >= POLICY_QUEUE.ATTEMPTS,
@@ -55,6 +78,7 @@ const worker = new Worker<PolicyInspectionJob>(
           pagesWithText: result.pagesWithText,
         });
     } catch (error) {
+      if (error instanceof UnrecoverableError) throw error;
       if (error instanceof InvalidPolicyPdfError)
         throw new UnrecoverableError(BACKGROUND_JOBS.PERMANENT_FAILURE);
       throw new Error("Policy processing failed", { cause: error });
@@ -63,7 +87,7 @@ const worker = new Worker<PolicyInspectionJob>(
   {
     prefix: POLICY_QUEUE.PREFIX,
     connection: { ...connection, maxRetriesPerRequest: null },
-    concurrency: 1,
+    concurrency: POLICY_EXTRACTION.WORKER_CONCURRENCY,
   },
 );
 worker.on("error", () =>
@@ -96,6 +120,41 @@ const recover = async () => {
           { jobId: document.id },
         ),
       );
+    }
+    const extracting = await rangeService.findExtractable();
+    for (const document of extracting) {
+      try {
+        const ranges = await rangeService.dispatch(document.id);
+        for (
+          let offset = 0;
+          offset < ranges.length;
+          offset += POLICY_EXTRACTION.DISPATCH_BATCH
+        ) {
+          const batch = ranges.slice(
+            offset,
+            offset + POLICY_EXTRACTION.DISPATCH_BATCH,
+          );
+          await queue.addBulk(
+            batch.map((data) => ({
+              name: POLICY_EXTRACTION.RANGE_JOB,
+              data,
+              opts: {
+                jobId:
+                  "range-" +
+                  data.documentId +
+                  "-" +
+                  data.generation +
+                  "-" +
+                  data.rangeIndex,
+              },
+            })),
+          );
+        }
+      } catch {
+        logger.warn("Policy range dispatch failed", {
+          documentId: document.id,
+        });
+      }
     }
   } catch {
     logger.warn("Policy queue recovery scan failed");

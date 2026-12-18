@@ -42,7 +42,7 @@ Credentials belong in ignored `.env` files. `.env.example` lists the supported k
 
 Set `AWS_REGION` and `S3_BUCKET_NAME` in the backend environment. The AWS SDK uses its default credential chain. The backend role needs `s3:PutObject` and `s3:GetObject` on the bucket's `policies/*` prefix. SSE-KMS buckets may also require KMS permissions.
 
-Apply the TypeORM migrations before uploading. The browser sends the filename, byte size and lowercase hexadecimal SHA-256 computed from the selected file to `POST /api/documents/policy`. The backend returns a document ID, a five-minute upload URL and the required headers.
+Apply the TypeORM migrations before uploading, including the assembly-step migration for range extraction. The browser sends the filename, byte size and lowercase hexadecimal SHA-256 computed from the selected file to `POST /api/documents/policy`. The backend returns a document ID, a five-minute upload URL and the required headers.
 
 ```js
 const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
@@ -73,11 +73,11 @@ if (!completion.ok) throw new Error("Could not verify upload");
 
 Use the browser File directly for the PUT. The browser supplies Content-Length. S3 CORS must allow the frontend origin, PUT, and the Content-Type, x-amz-checksum-sha256 and If-None-Match headers.
 
-Uploads are limited to 20 MiB. Completion verifies the S3 size, checksum, content type and PDF signature before setting the document’s process status to pending. The policy worker then validates and inspects the PDF with MuPDF.js. Successful inspection advances the record to pending extraction; extraction and indexing are not implemented by this worker. Abandoned requests leave pending records; configure a cleanup policy before production.
+Uploads are limited to 20 MiB. Completion verifies the S3 size, checksum, content type and PDF signature before setting the document’s process status to pending. The policy worker then validates and inspects the PDF with MuPDF.js. Successful inspection advances the record to native-text range extraction. Completed ranges advance the record to pending assembly; indexing remains pending. Abandoned requests leave pending records; configure a cleanup policy before production.
 
 ## Policy inspection worker
 
-Set `REDIS_URL` in `.env` to a Redis URL (`redis://` or `rediss://`) alongside the existing database and S3 settings. Keep the URL private. The worker uses the same AWS SDK credential chain and needs `s3:GetObject` for the policy objects.
+Set `REDIS_URL` in `.env` to a Redis URL (`redis://` or `rediss://`) alongside the existing database and S3 settings. Keep the URL private. The worker uses the same AWS SDK credential chain and needs `s3:GetObject` and `s3:PutObject` for policy objects, plus `s3:ListBucket` on the bucket restricted to the policy prefix for range reconciliation.
 
 Run the API and worker in separate terminals:
 
@@ -86,7 +86,7 @@ npm run dev
 npm run dev:worker
 ```
 
-For a compiled deployment, run `npm run build` and `npm run worker:policy` alongside the API. Completed uploads are queued under `credit_risk:policy-processing`. The worker verifies the source, inspects pages and records progress in `policy_documents`. A periodic database scan recovers pending inspections if publishing failed. The worker also writes a versioned S3 inspection manifest alongside the original PDF, containing page labels and contiguous ranges of up to 50 pages. Table and layout labels are heuristics. The next extraction stage remains pending.
+For a compiled deployment, run `npm run build` and `npm run worker:policy` alongside the API. Completed uploads are queued under `credit_risk:policy-processing`. The worker verifies the source, inspects pages and records progress in `policy_documents`. A periodic database scan recovers pending inspections if publishing failed. The worker also writes a versioned S3 inspection manifest alongside the original PDF, containing page labels and contiguous ranges of up to 50 pages. Table and layout labels are heuristics. The worker dispatches native-text extraction for each range, with two neighboring pages of context on each side. Range results are saved independently in S3. Once all ranges are present, the document advances to pending assembly. OCR and table reconstruction remain pending.
 
 MuPDF.js is available under AGPL or a commercial license. Review [Artifex licensing](https://artifex.com/licensing) before distributing or deploying it.
 
@@ -98,7 +98,7 @@ The worker retries transient failures up to three attempts with exponential back
 
 A structured error log is emitted when a new dead letter is recorded. Connect your log monitoring to alert an operator if external notifications are required. The worker also scans retained failed jobs to recover missed dead-letter writes.
 
-To retry a failed policy inspection, call `POST /api/documents/policy/:documentId/retry`. The response includes whether the job was queued immediately. If Redis is temporarily unavailable, the worker's pending-document scan can enqueue it when connectivity returns. Only failed inspection-stage documents can be retried.
+To retry a failed policy inspection, call `POST /api/documents/policy/:documentId/retry`. The response includes whether the job was queued immediately. If Redis is temporarily unavailable, the worker's pending-document scan can enqueue it when connectivity returns. Failed inspection and extraction stages can be retried. Completed range artifacts are reused.
 
 ## API
 

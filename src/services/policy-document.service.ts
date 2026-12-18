@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { IsNull, Not } from "typeorm";
 
+import { POLICY_QUEUE } from "@constants/policy-queue.constants";
 import { DOCUMENT_ERRORS } from "@constants/document-errors.constants";
 import {
   PolicyProcessingStatus,
@@ -184,7 +185,7 @@ const createPolicyDocumentService = (
       const { code, message } = DOCUMENT_ERRORS.INVALID_DOCUMENT_ID;
       throwError(400, code, message);
     }
-    await repository.transaction(async (manager) => {
+    const resumeExtraction = await repository.transaction(async (manager) => {
       const document = await repository.findOne({
         manager,
         entity: PolicyDocument,
@@ -204,15 +205,24 @@ const createPolicyDocumentService = (
         ![
           PolicyProcessingStep.VALIDATION,
           PolicyProcessingStep.INSPECTION,
+          PolicyProcessingStep.EXTRACTION,
         ].includes(document.currentStep)
       ) {
         const { code, message } = DOCUMENT_ERRORS.DOCUMENT_NOT_RETRYABLE;
         throwError(409, code, message);
       }
+      const resumeExtraction =
+        document.currentStep === PolicyProcessingStep.EXTRACTION;
       document.processStatus = PolicyProcessingStatus.PENDING;
-      document.currentStep = null;
-      document.progressPercentage = 0;
-      document.processedPages = 0;
+      document.currentStep = resumeExtraction
+        ? PolicyProcessingStep.EXTRACTION
+        : null;
+      document.progressPercentage = resumeExtraction
+        ? POLICY_QUEUE.INSPECTION_PROGRESS_MAX
+        : 0;
+      document.processedPages = resumeExtraction
+        ? (document.pageCount ?? 0)
+        : 0;
       document.processingStartedAt = null;
       document.processingCompletedAt = null;
       document.processingError = null;
@@ -221,8 +231,11 @@ const createPolicyDocumentService = (
         entity: PolicyDocument,
         data: document,
       });
+      return resumeExtraction;
     });
-    const queued = await enqueuePolicyInspection(redisUrl, documentId);
+    const queued = resumeExtraction
+      ? false
+      : await enqueuePolicyInspection(redisUrl, documentId);
     return {
       documentId,
       processStatus: PolicyProcessingStatus.PENDING,
