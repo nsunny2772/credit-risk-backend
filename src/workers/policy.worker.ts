@@ -7,6 +7,9 @@ import {
   createBackgroundJobFailures,
   enqueueOrRetryBackgroundJob,
 } from "@services/background-job-failures.service";
+import { POLICY_CHUNKING } from "@constants/policy-chunking.constants";
+import { InvalidPolicyChunkingError } from "@utils/policy-chunking-error";
+import { createPolicyChunkingService } from "@services/policy-chunking.service";
 import { POLICY_ASSEMBLY } from "@constants/policy-assembly.constants";
 import { POLICY_EXTRACTION } from "@constants/policy-extraction.constants";
 import { POLICY_QUEUE } from "@constants/policy-queue.constants";
@@ -48,6 +51,11 @@ const assemblyService = createPolicyAssemblyService(
   config.s3BucketName,
   config.awsRegion,
 );
+const chunkingService = createPolicyChunkingService({
+  repository: createDocumentRepository(database),
+  bucket: config.s3BucketName,
+  region: config.awsRegion,
+});
 const failures = createBackgroundJobFailures({
   queue,
   streamKey: "{" + queue.qualifiedName + "}:dlq",
@@ -59,6 +67,15 @@ const worker = new Worker<PolicyInspectionJob>(
   POLICY_QUEUE.NAME,
   async (job) => {
     try {
+      if (job.name === POLICY_CHUNKING.JOB) {
+        if (job.data.generation === undefined)
+          throw new UnrecoverableError(BACKGROUND_JOBS.PERMANENT_FAILURE);
+        await chunkingService.chunk(
+          { documentId: job.data.documentId, generation: job.data.generation },
+          job.attemptsMade + 1 >= POLICY_QUEUE.ATTEMPTS,
+        );
+        return;
+      }
       if (job.name === POLICY_ASSEMBLY.JOB) {
         if (job.data.generation === undefined)
           throw new UnrecoverableError(BACKGROUND_JOBS.PERMANENT_FAILURE);
@@ -95,7 +112,10 @@ const worker = new Worker<PolicyInspectionJob>(
           pagesWithText: result.pagesWithText,
         });
     } catch (error) {
-      if (error instanceof InvalidPolicyAssemblyError)
+      if (
+        error instanceof InvalidPolicyAssemblyError ||
+        error instanceof InvalidPolicyChunkingError
+      )
         throw new UnrecoverableError(BACKGROUND_JOBS.PERMANENT_FAILURE);
       if (error instanceof UnrecoverableError) throw error;
       if (error instanceof InvalidPolicyPdfError)
@@ -138,6 +158,15 @@ const recover = async () => {
           { documentId: document.id },
           { jobId: document.id },
         ),
+      );
+    }
+    const chunking = await chunkingService.findChunkable();
+    for (const document of chunking) {
+      const job = await chunkingService.prepare(document.id);
+      if (!job) continue;
+      const jobId = "chunk-" + job.documentId + "-" + job.generation;
+      await enqueueOrRetryBackgroundJob(queue, jobId, () =>
+        queue.add(POLICY_CHUNKING.JOB, job, { jobId }),
       );
     }
     const assembling = await assemblyService.findAssemblable();
