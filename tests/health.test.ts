@@ -13,7 +13,6 @@ const app = (
   createApp({
     database,
     config: loadConfig({
-      APPLICATION_MODE: "legacy_demo",
       LOG_LEVEL: "silent",
     }),
   });
@@ -67,26 +66,14 @@ describe("API", () => {
   });
   it("rejects invalid ports", () => {
     assert.throws(
-      () => loadConfig({ APPLICATION_MODE: "legacy_demo", PORT: "invalid" }),
+      () => loadConfig({ PORT: "invalid" }),
       /Invalid environment configuration/,
     );
   });
   it("accepts quoted database URLs from Docker env files", () => {
     const url = "postgresql://user:password@example.invalid/app";
-    assert.equal(
-      loadConfig({ APPLICATION_MODE: "legacy_demo", DATABASE_URL: `"${url}"` })
-        .databaseUrl,
-      url,
-    );
-    assert.equal(
-      loadConfig({ APPLICATION_MODE: "legacy_demo", DATABASE_URL: `'${url}'` })
-        .databaseUrl,
-      url,
-    );
-    assert.equal(
-      loadConfig({ APPLICATION_MODE: "legacy_demo", DATABASE_URL: url })
-        .databaseUrl,
-      url,
-    );
+    assert.equal(loadConfig({ DATABASE_URL: `"${url}"` }).databaseUrl, url);
+    assert.equal(loadConfig({ DATABASE_URL: `'${url}'` }).databaseUrl, url);
+    assert.equal(loadConfig({ DATABASE_URL: url }).databaseUrl, url);
   });
 });

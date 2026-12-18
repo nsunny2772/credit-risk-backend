@@ -10,7 +10,6 @@ const app = (env: NodeJS.ProcessEnv = {}) =>
   createApp({
     database: { configured: false, check: async () => false },
     config: loadConfig({
-      APPLICATION_MODE: "legacy_demo",
       LOG_LEVEL: "silent",
       ...env,
     }),
@@ -122,13 +121,11 @@ describe("backend middleware", () => {
   });
   it("validates middleware settings without echoing environment values", () => {
     assert.throws(
-      () =>
-        loadConfig({ APPLICATION_MODE: "legacy_demo", RATE_LIMIT_MAX: "-1" }),
+      () => loadConfig({ RATE_LIMIT_MAX: "-1" }),
       /Invalid environment configuration/,
     );
     assert.throws(
-      () =>
-        loadConfig({ APPLICATION_MODE: "legacy_demo", ALLOWED_ORIGIN: "*" }),
+      () => loadConfig({ ALLOWED_ORIGIN: "*" }),
       /Invalid environment configuration/,
     );
   });

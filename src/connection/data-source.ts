@@ -3,14 +3,13 @@ import { fileURLToPath } from "node:url";
 import "reflect-metadata";
 import { DataSource } from "typeorm";
 
-import { underwritingEntities } from "@src/entities/index";
 import type { DataSourceInput } from "@src/types/database.types";
 
 export const createDataSource = ({ connectionString }: DataSourceInput) =>
   new DataSource({
     type: "postgres",
     url: connectionString,
-    entities: underwritingEntities,
+    entities: [],
     synchronize: false,
     dropSchema: false,
     migrationsRun: false,

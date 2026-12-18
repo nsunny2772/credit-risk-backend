@@ -16,7 +16,6 @@ describe("evidence request boundary", () => {
       createApp({
         database,
         config: loadConfig({
-          APPLICATION_MODE: "legacy_demo",
           LOG_LEVEL: "silent",
         }),
       }),
@@ -82,7 +81,6 @@ const url = process.env.EVIDENCE_TEST_DATABASE_URL;
         createApp({
           database: db,
           config: loadConfig({
-            APPLICATION_MODE: "legacy_demo",
             EVIDENCE_ENABLED: "true",
             LOG_LEVEL: "silent",
           }),

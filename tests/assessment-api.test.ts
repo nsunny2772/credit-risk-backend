@@ -9,7 +9,6 @@ describe("assessment request validation", () => {
     const app = createApp({
       database: { configured: false, check: async () => false },
       config: loadConfig({
-        APPLICATION_MODE: "legacy_demo",
         LOG_LEVEL: "silent",
       }),
     });
