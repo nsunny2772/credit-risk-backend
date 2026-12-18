@@ -1,3 +1,5 @@
+import type { PolicyPageClassification } from "@src/types/policy-classification.types";
+
 export interface PolicyInspectionJob {
   documentId: string;
 }
@@ -19,8 +21,20 @@ export interface PdfInspectionFailure {
   reason: "INVALID_PDF" | "PASSWORD_PROTECTED" | "EMPTY_PDF";
 }
 
+export interface PdfInspectionPages {
+  type: "pages";
+  pages: PolicyPageClassification[];
+}
+
+export interface ClassifiedPdfInspectionResult extends PdfInspectionResult {
+  pages: PolicyPageClassification[];
+}
+
 export type PdfInspectionMessage =
-  PdfInspectionProgress | PdfInspectionResult | PdfInspectionFailure;
+  | PdfInspectionProgress
+  | PdfInspectionResult
+  | PdfInspectionFailure
+  | PdfInspectionPages;
 
 export interface PdfInspectionInput {
   content: Buffer;

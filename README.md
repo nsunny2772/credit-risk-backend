@@ -86,7 +86,7 @@ npm run dev
 npm run dev:worker
 ```
 
-For a compiled deployment, run `npm run build` and `npm run worker:policy` alongside the API. Completed uploads are queued under `credit_risk:policy-processing`. The worker verifies the source, inspects pages and records progress in `policy_documents`. A periodic database scan recovers pending inspections if publishing failed. The next extraction stage remains pending.
+For a compiled deployment, run `npm run build` and `npm run worker:policy` alongside the API. Completed uploads are queued under `credit_risk:policy-processing`. The worker verifies the source, inspects pages and records progress in `policy_documents`. A periodic database scan recovers pending inspections if publishing failed. The worker also writes a versioned S3 inspection manifest alongside the original PDF, containing page labels and contiguous ranges of up to 50 pages. Table and layout labels are heuristics. The next extraction stage remains pending.
 
 MuPDF.js is available under AGPL or a commercial license. Review [Artifex licensing](https://artifex.com/licensing) before distributing or deploying it.
 

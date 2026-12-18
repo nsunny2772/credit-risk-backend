@@ -1,13 +1,14 @@
 import { extname } from "node:path";
 import { fileURLToPath } from "node:url";
-
 import { Worker } from "node:worker_threads";
 
 import {
   POLICY_PROCESSING_ERRORS,
   POLICY_QUEUE,
 } from "@constants/policy-queue.constants";
+import type { PolicyPageClassification } from "@src/types/policy-classification.types";
 import type {
+  ClassifiedPdfInspectionResult,
   PdfInspectionInput,
   PdfInspectionMessage,
   PdfInspectionResult,
@@ -16,7 +17,7 @@ import type {
 export class InvalidPolicyPdfError extends Error {}
 
 export const inspectPolicyPdf = ({ content, onProgress }: PdfInspectionInput) =>
-  new Promise<PdfInspectionResult>((resolve, reject) => {
+  new Promise<ClassifiedPdfInspectionResult>((resolve, reject) => {
     const extension = extname(fileURLToPath(import.meta.url));
     const worker = new Worker(
       new URL("../workers/pdf-inspection.worker" + extension, import.meta.url),
@@ -26,6 +27,7 @@ export const inspectPolicyPdf = ({ content, onProgress }: PdfInspectionInput) =>
       },
     );
     let result: PdfInspectionResult | undefined;
+    const pages: PolicyPageClassification[] = [];
     let failure: Error | undefined;
     let updates = Promise.resolve();
     const timeout = setTimeout(() => {
@@ -45,6 +47,8 @@ export const inspectPolicyPdf = ({ content, onProgress }: PdfInspectionInput) =>
                 : new Error(POLICY_PROCESSING_ERRORS.PROCESSING_FAILED);
             void worker.terminate();
           });
+      } else if (message.type === "pages") {
+        for (const page of message.pages) pages.push(page);
       } else if (message.type === "complete") result = message;
       else {
         failure = new InvalidPolicyPdfError(
@@ -61,7 +65,12 @@ export const inspectPolicyPdf = ({ content, onProgress }: PdfInspectionInput) =>
         if (failure) reject(failure);
         else if (code !== 0 || !result)
           reject(new Error(POLICY_PROCESSING_ERRORS.PROCESSING_FAILED));
-        else resolve(result);
+        else if (
+          pages.length !== result.pageCount ||
+          pages.some((page, index) => page.page !== index + 1)
+        )
+          reject(new Error(POLICY_PROCESSING_ERRORS.PROCESSING_FAILED));
+        else resolve({ ...result, pages });
       });
     });
   });
