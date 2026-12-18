@@ -26,7 +26,7 @@ export const DOCUMENT_ERRORS = {
   },
   DOCUMENT_CAPACITY: {
     code: "DOCUMENT_CAPACITY",
-    message: "Organization document capacity reached",
+    message: "Document capacity reached",
   },
   DOCUMENT_DUPLICATE: {
     code: "DOCUMENT_DUPLICATE",

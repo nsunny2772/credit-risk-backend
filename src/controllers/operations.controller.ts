@@ -20,10 +20,7 @@ const createOperationsController = (service: OperationsService) => {
         "INVALID_JOB_STATE",
         "Use failed, active, waiting or delayed",
       );
-    const result = await service.inspect({
-      ...input.data,
-      identity: response.locals.identity,
-    });
+    const result = await service.inspect(input.data);
     response.set("Cache-Control", "private, no-store").json(result);
   };
   return { inspect };

@@ -11,7 +11,6 @@ const schema = z.object({
     .array(
       z.object({
         id: z.string().min(1),
-        organizationId: z.uuid(),
         policyVersionId: z.uuid(),
         question: z.string().min(1),
         expectedSource: z.object({

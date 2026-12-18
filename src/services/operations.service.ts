@@ -1,4 +1,4 @@
-import createTenantService from "@services/tenant.service";
+import createSessionService from "@services/session.service";
 import type {
   OperationsDependencies,
   OperationsInput,
@@ -9,16 +9,9 @@ const createOperationsService = ({
   database,
   producer,
 }: OperationsDependencies) => {
-  const sessions = createTenantService(database);
-  const inspect = async ({
-    identity,
-    organizationId,
-    state,
-  }: OperationsInput) => {
-    const result = await sessions.authorized({
-      identity,
-      organizationId,
-      allowed: ["owner", "admin"],
+  const sessions = createSessionService(database);
+  const inspect = async ({ state }: OperationsInput) => {
+    const result = await sessions.run({
       run: async () => {
         if (!producer?.inspect)
           throwError(
@@ -26,7 +19,7 @@ const createOperationsService = ({
             "QUEUE_NOT_CONFIGURED",
             "Background queue inspection is unavailable",
           );
-        const jobs = await producer.inspect({ organizationId, state });
+        const jobs = await producer.inspect({ state });
         return jobs;
       },
     });

@@ -41,7 +41,7 @@ const createBorrowerDocumentProcessingService = ({
     };
     const save = async (body: Buffer): Promise<RawPart> => {
       const sha256 = digest(body);
-      const key = `tenants/${payload.tenantId}/applications/${document.applicationId}/documents/${document.id}/extractions/${record.id}/${sha256}.json`;
+      const key = `applications/${document.applicationId}/documents/${document.id}/extractions/${record.id}/${sha256}.json`;
       await storage.writeObject({
         key,
         body,

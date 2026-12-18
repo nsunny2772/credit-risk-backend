@@ -94,7 +94,6 @@ const createWorkerService = ({
   const embeddings = createPolicyEmbeddingRepository({ database });
   const embeddingProvider = createPolicyEmbeddingProvider({ config });
   const localIndexing = createLocalPolicyIndexingService({
-    config,
     repository: embeddings,
     provider: embeddingProvider,
     producer,

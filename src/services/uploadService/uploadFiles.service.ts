@@ -29,52 +29,42 @@ const {
 const createUploadService = ({
   repository,
   storage,
-  // producer,
-  // processingRepository,
+  producer,
+  processingRepository,
   progress,
 }: UploadServiceDependencies) => {
   const logger = createLogger(LogLevel.INFO);
   const mark = async ({
-    organizationId,
     documentId,
     stage,
     status,
   }: {
-    organizationId: string;
     documentId: string;
     stage: DocumentProgressStage;
     status: DocumentStageStatus;
   }) => {
     await progress?.update({
-      payload: { tenantId: organizationId, documentId },
+      payload: { documentId },
       update: { stage, status },
     });
   };
-  /*
-  const enqueueDocument = async ({
-    identity,
-    organizationId,
-    id,
-  }: DocumentSelection) => {
-    const context = { identity, organizationId, documentId: id };
+  const enqueueDocument = async ({ identity, id }: DocumentSelection) => {
+    const context = { identity, documentId: id };
     const payload = await processingRepository.getPayload(context);
     await producer.enqueuePolicyDocument(payload);
     await processingRepository.markQueued(context);
     await mark({
-      organizationId,
       documentId: id,
       stage: DocumentProgressStage.QUEUED,
       status: DocumentStageStatus.COMPLETED,
     });
   };
-  */
   const initializeUpload = async ({
     identity,
-    organizationId,
     input,
     key,
   }: InitializeUploadInput) => {
-    await repository.access({ identity, organizationId });
+    await repository.access({ identity });
     if (!storage.configured) {
       const { code, message } = STORAGE_NOT_CONFIGURED;
       throwError(503, code, message);
@@ -85,7 +75,6 @@ const createUploadService = ({
     }
     const document = await repository.reserve({
       identity,
-      organizationId,
       input,
       key,
       namespace: storage.namespace,
@@ -109,19 +98,14 @@ const createUploadService = ({
       throwError(503, code, message);
     }
     if (status === DocumentStatus.STORED) {
-      await repository.complete({ identity, organizationId, id });
+      await repository.complete({ identity, id });
       await mark({
-        organizationId,
         documentId: id,
         stage: DocumentProgressStage.UPLOADED,
         status: DocumentStageStatus.COMPLETED,
       });
-      // await enqueueDocument({ identity, organizationId, id });
-      const currentDocument = await repository.find({
-        identity,
-        organizationId,
-        id,
-      });
+      await enqueueDocument({ identity, id });
+      const currentDocument = await repository.find({ identity, id });
       const result = publicDocument(currentDocument);
       return { ...result, upload: null };
     }
@@ -133,7 +117,6 @@ const createUploadService = ({
       if (!(error instanceof AppError) || error.code !== code) throw error;
       logger.warn("document_upload", {
         operation: "probe",
-        tenantId: organizationId,
         documentId: id,
         status: "HEAD_UNAVAILABLE",
       });
@@ -142,23 +125,19 @@ const createUploadService = ({
       await verifyDocumentObject({ document, storage });
       const completedDocument = await repository.complete({
         identity,
-        organizationId,
         id,
       });
       await mark({
-        organizationId,
         documentId: id,
         stage: DocumentProgressStage.UPLOADED,
         status: DocumentStageStatus.COMPLETED,
       });
-      // await enqueueDocument({
-      //   identity,
-      //   organizationId,
-      //   id: completedDocument.id,
-      // });
+      await enqueueDocument({
+        identity,
+        id: completedDocument.id,
+      });
       const currentDocument = await repository.find({
         identity,
-        organizationId,
         id: completedDocument.id,
       });
       const uploadedDocument = publicDocument(currentDocument);
@@ -175,14 +154,12 @@ const createUploadService = ({
       },
     });
     await mark({
-      organizationId,
       documentId: id,
       stage: DocumentProgressStage.UPLOADED,
       status: DocumentStageStatus.PROCESSING,
     });
     logger.info("document_upload", {
       operation: "initialize",
-      tenantId: organizationId,
       documentId: id,
       policyId: policyKey,
       policyVersionId: id,
@@ -191,37 +168,29 @@ const createUploadService = ({
     });
     return { ...publicDocument(document), upload };
   };
-  const completeUpload = async ({
-    identity,
-    organizationId,
-    id,
-  }: DocumentSelection) => {
+  const completeUpload = async ({ identity, id }: DocumentSelection) => {
     const document = await repository.find({
       identity,
-      organizationId,
       id,
       write: true,
     });
     await verifyDocumentObject({ document, storage });
-    const stored = await repository.complete({ identity, organizationId, id });
+    const stored = await repository.complete({ identity, id });
     await mark({
-      organizationId,
       documentId: id,
       stage: DocumentProgressStage.UPLOADED,
       status: DocumentStageStatus.COMPLETED,
     });
     logger.info("document_upload", {
       operation: "complete",
-      tenantId: organizationId,
       documentId: id,
       policyVersionId: document.type === DocumentType.POLICY ? id : null,
       s3Key: document.objectKey,
       status: DocumentUploadStatus.UPLOADED,
     });
-    // await enqueueDocument({ identity, organizationId, id: stored.id });
+    await enqueueDocument({ identity, id: stored.id });
     const currentDocument = await repository.find({
       identity,
-      organizationId,
       id: stored.id,
     });
     const result = publicDocument(currentDocument);

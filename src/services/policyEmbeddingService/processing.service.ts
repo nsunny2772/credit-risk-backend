@@ -63,7 +63,6 @@ const createPolicyEmbeddingProcessing = ({
         });
         await repository.persist({ payload, token, chunks, vectors });
         logger.info("policy_embedding_batch", {
-          tenantId: payload.tenantId,
           runId: payload.runId,
           profile: run.profile,
           count: chunks.length,

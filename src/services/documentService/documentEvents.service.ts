@@ -36,7 +36,6 @@ const failureSchema = z.object({
   at: z.string(),
 });
 const noticeSchema = z.object({
-  organizationId: z.string().uuid(),
   event: z.object({
     documentId: z.string().uuid(),
     overallStatus: z.nativeEnum(DocumentOverallStatus),
@@ -59,8 +58,6 @@ interface StreamClient {
   heartbeat: NodeJS.Timeout;
   closed: boolean;
 }
-const streamKey = (organizationId: string, documentId: string) =>
-  `${organizationId}:${documentId}`;
 
 const createDocumentEventsService = ({
   config,
@@ -75,9 +72,8 @@ const createDocumentEventsService = ({
     flush?.call(response);
   };
   const publish = (notice: DocumentProgressNotice) => {
-    const group = clients.get(
-      streamKey(notice.organizationId, notice.event.documentId),
-    );
+    const documentId = notice.event.documentId;
+    const group = clients.get(documentId);
     if (!group) return;
     for (const client of [...group]) {
       if (client.closed) continue;
@@ -87,10 +83,7 @@ const createDocumentEventsService = ({
         client.closed = true;
         clearInterval(client.heartbeat);
         group.delete(client);
-        if (!group.size)
-          clients.delete(
-            streamKey(notice.organizationId, notice.event.documentId),
-          );
+        if (!group.size) clients.delete(documentId);
       }
     }
   };
@@ -122,12 +115,11 @@ const createDocumentEventsService = ({
     });
   }
   const subscribe = ({
-    organizationId,
     documentId,
     response,
     initial,
   }: DocumentStreamInput): DocumentStream => {
-    const key = streamKey(organizationId, documentId);
+    const key = documentId;
     const heartbeat = setInterval(() => {
       if (response.writableEnded) return;
       try {

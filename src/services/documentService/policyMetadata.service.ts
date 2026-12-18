@@ -60,7 +60,6 @@ const createPolicyMetadataService = ({
       return;
     const payload = await chunks.prepare({
       payload: {
-        tenantId: input.organizationId,
         documentId: input.id,
         policyId: source.processing.policyId,
         policyVersionId: source.processing.policyVersionId,
@@ -98,7 +97,6 @@ const createPolicyMetadataService = ({
       throwError(409, code, message);
     }
     await producer.enqueuePolicyMetadata({
-      tenantId: input.organizationId,
       documentId: input.id,
       policyId: source.processing.policyId,
       policyVersionId: source.processing.policyVersionId,
@@ -113,13 +111,11 @@ const createPolicyMetadataService = ({
   ) => {
     const input: MetadataSelection = {
       identity: { subject: "background-worker" },
-      organizationId: payload.tenantId,
       id: payload.documentId,
       background: true,
     };
     const writer = progress ?? apiProgress;
     const progressPayload = {
-      tenantId: payload.tenantId,
       documentId: payload.documentId,
     };
     const source = await repository.source(input);
@@ -354,7 +350,7 @@ const createPolicyMetadataService = ({
       review: input,
     });
     await apiProgress?.update({
-      payload: { tenantId: input.organizationId, documentId: input.id },
+      payload: { documentId: input.id },
       update: {
         stage: DocumentProgressStage.METADATA_EXTRACTION,
         status:

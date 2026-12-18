@@ -53,7 +53,6 @@ const createPolicyChunkProcessingService = ({
       throw new UnrecoverableError(INELIGIBLE.code);
     const payload = parsed.data;
     const progressPayload = {
-      tenantId: payload.tenantId,
       documentId: payload.documentId,
     };
     const token = uuid();
@@ -138,7 +137,6 @@ const createPolicyChunkProcessingService = ({
         },
       });
       logger.info("policy_chunking", {
-        tenantId: payload.tenantId,
         documentId: payload.documentId,
         policyVersionId: payload.policyVersionId,
         extractionId: payload.extractionId,

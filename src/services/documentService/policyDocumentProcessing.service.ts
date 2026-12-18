@@ -98,7 +98,6 @@ const createPolicyDocumentProcessingService = ({
     const mark = async (status: DocumentStageStatus) => {
       await progress?.update({
         payload: {
-          tenantId: payload.tenantId,
           documentId: payload.documentId,
         },
         update: { stage: tracker.stage, status },
@@ -106,7 +105,7 @@ const createPolicyDocumentProcessingService = ({
     };
     const attempt = { payload, token, pipelineVersion };
     const clientRequestToken = digest(
-      `${payload.tenantId}:${document.id}:${document.sha256}:${pipelineVersion}`,
+      `${document.id}:${document.sha256}:${pipelineVersion}`,
     );
     let record = await extractions.ensure({
       ...attempt,
@@ -140,7 +139,6 @@ const createPolicyDocumentProcessingService = ({
       await mark(DocumentStageStatus.COMPLETED);
       logger.info("policy_extraction", {
         documentId: document.id,
-        tenantId: payload.tenantId,
         operation: "analysis_started",
         pipelineVersion,
       });
@@ -313,7 +311,6 @@ const createPolicyDocumentProcessingService = ({
         : DocumentStageStatus.REVIEW_REQUIRED,
     );
     logger.info("policy_extraction", {
-      tenantId: payload.tenantId,
       documentId: document.id,
       operation: "complete",
       status: quality.status,
@@ -373,7 +370,6 @@ const createPolicyDocumentProcessingService = ({
       });
       await progress?.update({
         payload: {
-          tenantId: payload.tenantId,
           documentId: payload.documentId,
         },
         update: {

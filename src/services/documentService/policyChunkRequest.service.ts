@@ -20,14 +20,9 @@ const createPolicyChunkRequestService = ({
       overlap: config.chunkOverlapTokens,
     },
   });
-  const request = async ({
-    identity,
-    organizationId,
-    id,
-  }: DocumentSelection) => {
+  const request = async ({ identity, id }: DocumentSelection) => {
     const payload = await processing.getPayload({
       identity,
-      organizationId,
       documentId: id,
     });
     const job = await repository.prepare({

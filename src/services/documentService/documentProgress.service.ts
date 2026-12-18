@@ -17,10 +17,7 @@ const createDocumentProgressService = ({
       if (!snapshot) return null;
       if (publish) {
         try {
-          await publish({
-            organizationId: input.payload.tenantId,
-            event: snapshot,
-          });
+          await publish({ event: snapshot });
         } catch {
           logger?.warn("document_progress", {
             documentId: input.payload.documentId,

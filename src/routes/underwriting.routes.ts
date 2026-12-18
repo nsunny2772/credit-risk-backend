@@ -22,7 +22,7 @@ import createPolicyRetrievalService from "@services/policyRetrieval.service";
 import createPolicyEmbeddingProvider from "@services/policyEmbeddingService/provider.service";
 import createApplicationController from "@controllers/application.controller";
 import createApplicationRepository from "@repositories/application.repository";
-import createTenantPolicyRepository from "@repositories/tenant-policy.repository";
+import createPolicySearchRepository from "@repositories/policy-search.repository";
 import createEmbeddingService from "@services/embedding.service";
 import { LOCAL_OPERATOR } from "@constants/operator.constants";
 import type { UnderwritingRoutesInput } from "@src/types/routes.types";
@@ -161,7 +161,7 @@ export const createUnderwritingRoutes = ({
   });
   router.post("/policies/retrieve", retrieval.search);
   router.post("/policies/answer", costLimit, retrieval.answer);
-  const policies = createTenantPolicyRepository(
+  const policies = createPolicySearchRepository(
     database,
     createEmbeddingService(config),
   );
@@ -185,7 +185,6 @@ export const createUnderwritingRoutes = ({
       input.data;
     response.json({
       passages: await policies.search(
-        response.locals.identity,
         query,
         productCode,
         assessmentDate,

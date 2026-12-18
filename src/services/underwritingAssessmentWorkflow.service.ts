@@ -54,7 +54,6 @@ const createUnderwritingAssessmentWorkflow = ({
           policies,
           context: {
             identity: { subject: record.requestedBy },
-            organizationId: record.organizationId,
             applicationId: record.applicationId,
             policyVersionId: record.policyVersionId,
             assessmentDate: record.assessmentDate,

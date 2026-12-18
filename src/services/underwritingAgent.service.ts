@@ -97,7 +97,7 @@ const createUnderwritingAgent = (config: Config) => {
             tools: tools.permissions.map((name) => ({
               toolSpec: {
                 name,
-                description: `Read-only ${name}; tenant/application/policy context is fixed by the server`,
+                description: `Read-only ${name}; application/policy context is fixed by the server`,
                 inputSchema: createToolSchema({ name, model }),
               },
             })),

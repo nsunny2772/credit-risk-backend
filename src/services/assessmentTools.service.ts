@@ -19,7 +19,6 @@ import { AppError } from "@utils/app-error";
 const contextSchema = z
   .object({
     identity: z.object({ subject: z.string().min(1) }),
-    organizationId: z.uuid(),
     applicationId: z.uuid(),
     policyVersionId: z.uuid(),
     assessmentDate: z.iso.date(),
@@ -40,7 +39,6 @@ const createAssessmentTools = ({
   const context = contextSchema.parse(suppliedContext);
   const selection = {
     identity: context.identity,
-    organizationId: context.organizationId,
     id: context.applicationId,
   };
   const audit = createAssessmentToolAuditRepository({ database });
@@ -107,7 +105,6 @@ const createAssessmentTools = ({
             .parse(args);
           const result = await documents.list({
             identity: context.identity,
-            organizationId: context.organizationId,
             applicationId: context.applicationId,
             type: DocumentType.BORROWER,
             after: input.after,

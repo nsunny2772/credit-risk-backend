@@ -55,6 +55,11 @@ export interface PersistEmbeddingBatchInput extends EmbeddingAttempt {
 export interface EmbeddingRepositoryDependencies {
   database: AppDatabase;
 }
+export interface LocalPolicyIndexingDependencies {
+  repository: EmbeddingRepository;
+  provider: PolicyEmbeddingProvider;
+  producer: JobProducer;
+}
 export interface EmbeddingRepository {
   accept: (
     input: AcceptChunksInput,

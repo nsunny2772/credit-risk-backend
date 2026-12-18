@@ -1,6 +1,5 @@
 import type { AppDatabase } from "@repositories/borrower.repository";
 import type { JobProducer } from "@src/types/job.types";
-import type { Identity } from "@models/underwriting.model";
 
 export interface QueueInspectionInput {
   state: "failed" | "active" | "waiting" | "delayed";
@@ -16,9 +15,7 @@ export interface QueueInspection {
   sampled: true;
   scanned: number;
 }
-export interface OperationsInput extends QueueInspectionInput {
-  identity: Identity;
-}
+export type OperationsInput = QueueInspectionInput;
 export interface OperationsDependencies {
   database: AppDatabase;
   producer?: JobProducer;

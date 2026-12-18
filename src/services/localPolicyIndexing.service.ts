@@ -1,6 +1,6 @@
-import { LOCAL_OPERATOR } from "@constants/local-workspace.constants";
+import { LOCAL_OPERATOR } from "@constants/operator.constants";
 import { EMBEDDING_ERRORS } from "@constants/policy-embedding.constants";
-import type { LocalPolicyIndexingDependencies } from "@src/types/local-workspace.types";
+import type { LocalPolicyIndexingDependencies } from "@src/types/policy-embedding.types";
 import type { ChunkJob } from "@src/types/chunking.types";
 import { throwError } from "@utils/throw-error";
 
@@ -17,7 +17,6 @@ const createLocalPolicyIndexingService = ({
     }
     const selection = {
       identity: { subject: LOCAL_OPERATOR },
-      organizationId: payload.tenantId,
       id: payload.documentId,
       chunkRunId: payload.runId,
     };
