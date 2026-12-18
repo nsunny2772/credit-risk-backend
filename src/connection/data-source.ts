@@ -4,7 +4,6 @@ import "reflect-metadata";
 import { DataSource } from "typeorm";
 
 import { PolicyDocument } from "@models/policy-document.model";
-import { PolicyProcessingRun } from "@models/policy-processing-run.model";
 
 import type { DataSourceInput } from "@src/types/database.types";
 
@@ -12,7 +11,7 @@ export const createDataSource = ({ connectionString }: DataSourceInput) =>
   new DataSource({
     type: "postgres",
     url: connectionString,
-    entities: [PolicyDocument, PolicyProcessingRun],
+    entities: [PolicyDocument],
     synchronize: false,
     dropSchema: false,
     migrationsRun: false,

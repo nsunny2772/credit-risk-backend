@@ -38,6 +38,60 @@ The API listens on `http://127.0.0.1:3001` by default. Without a configured data
 
 Credentials belong in ignored `.env` files. `.env.example` lists the supported keys with blank values.
 
+## Policy PDF uploads
+
+Set `AWS_REGION` and `S3_BUCKET_NAME` in the backend environment. The AWS SDK uses its default credential chain. The backend role needs `s3:PutObject` and `s3:GetObject` on the bucket's `policies/*` prefix. SSE-KMS buckets may also require KMS permissions.
+
+Apply the TypeORM migrations before uploading. The browser sends the filename, byte size and lowercase hexadecimal SHA-256 computed from the selected file to `POST /api/documents/policy`. The backend returns a document ID, a five-minute upload URL and the required headers.
+
+```js
+const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+const sha256 = Array.from(new Uint8Array(digest), (byte) =>
+  byte.toString(16).padStart(2, "0"),
+).join("");
+const response = await fetch(apiUrl + "/api/documents/policy", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({
+    originalName: file.name,
+    fileSize: file.size,
+    sha256,
+  }),
+});
+if (!response.ok) throw new Error("Could not create upload");
+const { documentId, uploadUrl, headers } = await response.json();
+const upload = await fetch(uploadUrl, { method: "PUT", headers, body: file });
+if (!upload.ok) throw new Error("S3 upload failed");
+const completion = await fetch(
+  apiUrl + "/api/documents/policy/" + documentId + "/complete",
+  {
+    method: "POST",
+  },
+);
+if (!completion.ok) throw new Error("Could not verify upload");
+```
+
+Use the browser File directly for the PUT. The browser supplies Content-Length. S3 CORS must allow the frontend origin, PUT, and the Content-Type, x-amz-checksum-sha256 and If-None-Match headers.
+
+Uploads are limited to 20 MiB. Completion verifies the S3 size, checksum, content type and PDF signature before setting the document’s process status to pending. The policy worker then validates and inspects the PDF with MuPDF.js. Successful inspection advances the record to pending extraction; extraction and indexing are not implemented by this worker. Abandoned requests leave pending records; configure a cleanup policy before production.
+
+## Policy inspection worker
+
+Set `REDIS_URL` in `.env` to a Redis URL (`redis://` or `rediss://`) alongside the existing database and S3 settings. Keep the URL private. The worker uses the same AWS SDK credential chain and needs `s3:GetObject` for the policy objects.
+
+Run the API and worker in separate terminals:
+
+```sh
+npm run dev
+npm run dev:worker
+```
+
+For a compiled deployment, run `npm run build` and `npm run worker:policy` alongside the API. Completed uploads are queued under `credit_risk:policy-processing`. The worker verifies the source, inspects pages and records progress in `policy_documents`. A periodic database scan recovers pending inspections if publishing failed. The next extraction stage remains pending.
+
+MuPDF.js is available under AGPL or a commercial license. Review [Artifex licensing](https://artifex.com/licensing) before distributing or deploying it.
+
+The API currently has no login. Restrict access to upload endpoints before exposing them publicly. Never log or share presigned URLs.
+
 ## API
 
 All business routes are under `/api` and require no authentication.

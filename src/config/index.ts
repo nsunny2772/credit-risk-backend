@@ -8,6 +8,9 @@ config({
   quiet: true,
 });
 const schema = yup.object({
+  REDIS_URL: yup.string().trim().default(""),
+  AWS_REGION: yup.string().trim().default(""),
+  S3_BUCKET_NAME: yup.string().trim().default(""),
   INVESTIGATIONS_ENABLED: yup.boolean().default(false),
   EVIDENCE_ENABLED: yup.boolean().default(false),
   HOST: yup.string().default("127.0.0.1"),
@@ -42,6 +45,9 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env) => {
     .trim()
     .replace(/^(['"])(.*)\1$/, "$2");
   return {
+    redisUrl: settings.REDIS_URL,
+    awsRegion: settings.AWS_REGION,
+    s3BucketName: settings.S3_BUCKET_NAME,
     evidenceEnabled: settings.EVIDENCE_ENABLED,
     investigationsEnabled: settings.INVESTIGATIONS_ENABLED,
     grokApiKey: (env.XAI_API_KEY ?? "").trim(),
