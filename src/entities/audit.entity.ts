@@ -1,20 +1,8 @@
-import { Entity, Index, Column, PrimaryColumn, ForeignKey } from "typeorm";
-
-import { OrganizationEntity } from "@src/entities/organization.entity";
+import { Entity, Index, Column, PrimaryColumn } from "typeorm";
 
 @Entity({ name: "audit_events", schema: "underwriting" })
-@ForeignKey(() => OrganizationEntity, ["organizationId"], ["id"], {
-  name: "audit_events_organization_id_fkey",
-})
 @Index("audit_recent", { synchronize: false })
 export class AuditEntity {
-  @PrimaryColumn({
-    type: "uuid",
-    name: "organization_id",
-    primaryKeyConstraintName: "audit_events_pkey",
-  })
-  organizationId: string;
-
   @PrimaryColumn({
     type: "uuid",
     primaryKeyConstraintName: "audit_events_pkey",

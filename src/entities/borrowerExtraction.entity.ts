@@ -12,24 +12,20 @@ import { BorrowerExtractionStatus } from "@constants/borrower-extraction.constan
 import type { RawPart } from "@src/types/extraction.types";
 
 @Entity({ name: "borrower_extractions", schema: "underwriting" })
-@ForeignKey(
-  () => DocumentEntity,
-  ["organizationId", "documentId"],
-  ["organizationId", "id"],
-)
-@Unique("borrower_extraction_source", [
-  "organizationId",
-  "documentId",
-  "pipelineVersion",
-])
+@ForeignKey(() => DocumentEntity, ["documentId"], ["id"], {
+  name: "borrower_extractions_document_id_fkey",
+})
+@Unique("borrower_extraction_source", ["documentId", "pipelineVersion"])
 @Check(
   "borrower_extraction_status",
   "status IN ('PENDING','PROCESSING','REVIEW_REQUIRED','FAILED')",
 )
 export class BorrowerExtractionEntity {
-  @PrimaryColumn({ type: "uuid", name: "organization_id" })
-  organizationId: string;
-  @PrimaryColumn({ type: "uuid" }) id: string;
+  @PrimaryColumn({
+    type: "uuid",
+    primaryKeyConstraintName: "borrower_extractions_pkey",
+  })
+  id: string;
   @Column({ type: "uuid", name: "document_id" }) documentId: string;
   @Column({ type: "text", name: "pipeline_version" }) pipelineVersion: string;
   @Column({ type: "text", name: "source_sha256" }) sourceSha256: string;

@@ -26,22 +26,12 @@ import { PolicyVersionEntity } from "@src/entities/policyVersion.entity";
   "policy_chunks_embedding_revision_check",
   "((embedding_revision ~ '^[a-f0-9]{40}$'::text))",
 )
-@ForeignKey(
-  () => PolicyVersionEntity,
-  ["organizationId", "policyVersionId"],
-  ["organizationId", "id"],
-  { name: "policy_chunks_organization_id_policy_version_id_fkey" },
-)
+@ForeignKey(() => PolicyVersionEntity, ["policyVersionId"], ["id"], {
+  name: "policy_chunks_policy_version_id_fkey",
+})
 @Check("policy_chunks_page_number_check", "((page_number > 0))")
-@Index("tenant_policy_chunks", { synchronize: false })
+@Index("policy_chunks_version", { synchronize: false })
 export class PolicyChunkEntity {
-  @PrimaryColumn({
-    type: "uuid",
-    name: "organization_id",
-    primaryKeyConstraintName: "policy_chunks_pkey",
-  })
-  organizationId: string;
-
   @PrimaryColumn({
     type: "uuid",
     primaryKeyConstraintName: "policy_chunks_pkey",

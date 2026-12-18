@@ -5,20 +5,18 @@ import { PolicyRuleSetEntity } from "@src/entities/policyRuleSet.entity";
 import type evaluatePolicyRules from "@utils/policy-rule-evaluator";
 
 @Entity({ name: "policy_rule_evaluations", schema: "underwriting" })
-@ForeignKey(
-  () => UnderwritingAssessmentEntity,
-  ["organizationId", "assessmentId"],
-  ["organizationId", "id"],
-)
-@ForeignKey(
-  () => PolicyRuleSetEntity,
-  ["organizationId", "ruleSetId"],
-  ["organizationId", "id"],
-)
+@ForeignKey(() => UnderwritingAssessmentEntity, ["assessmentId"], ["id"], {
+  name: "policy_rule_evaluations_assessment_id_fkey",
+})
+@ForeignKey(() => PolicyRuleSetEntity, ["ruleSetId"], ["id"], {
+  name: "policy_rule_evaluations_rule_set_id_fkey",
+})
 export class PolicyRuleEvaluationEntity {
-  @PrimaryColumn({ type: "uuid", name: "organization_id" })
-  organizationId: string;
-  @PrimaryColumn({ type: "uuid" }) id: string;
+  @PrimaryColumn({
+    type: "uuid",
+    primaryKeyConstraintName: "policy_rule_evaluations_pkey",
+  })
+  id: string;
   @Column({ type: "uuid", name: "assessment_id" }) assessmentId: string;
   @Column({ type: "uuid", name: "rule_set_id", nullable: true }) ruleSetId:
     string | null;

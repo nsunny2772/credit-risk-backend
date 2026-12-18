@@ -13,25 +13,24 @@ import { ChunkRunStatus } from "@constants/chunking.constants";
 import type { ChunkMetrics } from "@src/types/chunking.types";
 
 @Entity({ name: "policy_chunk_runs", schema: "underwriting" })
-@Unique("chunk_run_source_version", [
-  "organizationId",
-  "extractionId",
-  "chunkingVersion",
-])
+@Unique("chunk_run_source_version", ["extractionId", "chunkingVersion"])
 @ForeignKey(
   () => PolicyExtractionEntity,
-  ["organizationId", "extractionId", "documentId", "policyVersionId"],
-  ["organizationId", "id", "documentId", "policyVersionId"],
+  ["extractionId", "documentId", "policyVersionId"],
+  ["id", "documentId", "policyVersionId"],
+  { name: "chunk_run_extraction_source_fkey" },
 )
 @Check(
   "chunk_run_status",
   "status IN ('PENDING','CHUNKING','CHUNKED','FAILED')",
 )
-@Index("chunk_runs_document", ["organizationId", "documentId", "createdAt"])
+@Index("chunk_runs_document", ["documentId", "createdAt"])
 export class PolicyChunkRunEntity {
-  @PrimaryColumn({ type: "uuid", name: "organization_id" })
-  organizationId: string;
-  @PrimaryColumn({ type: "uuid" }) id: string;
+  @PrimaryColumn({
+    type: "uuid",
+    primaryKeyConstraintName: "policy_chunk_runs_pkey",
+  })
+  id: string;
   @Column({ type: "uuid", name: "extraction_id" }) extractionId: string;
   @Column({ type: "uuid", name: "document_id" }) documentId: string;
   @Column({ type: "uuid", name: "policy_id" }) policyId: string;

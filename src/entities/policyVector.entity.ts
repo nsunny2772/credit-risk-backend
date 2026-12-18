@@ -11,26 +11,26 @@ import { PolicyEmbeddingRunEntity } from "@src/entities/policyEmbeddingRun.entit
 import { PolicyDocumentChunkEntity } from "@src/entities/policyDocumentChunk.entity";
 
 @Entity({ name: "policy_vectors", schema: "underwriting" })
-@Unique("embedding_chunk_unique", [
-  "organizationId",
-  "embeddingRunId",
-  "chunkId",
-])
+@Unique("embedding_chunk_unique", ["embeddingRunId", "chunkId"])
 @ForeignKey(
   () => PolicyEmbeddingRunEntity,
-  ["organizationId", "embeddingRunId", "chunkRunId", "dimensions"],
-  ["organizationId", "id", "chunkRunId", "dimensions"],
+  ["embeddingRunId", "chunkRunId", "dimensions"],
+  ["id", "chunkRunId", "dimensions"],
+  { name: "policy_vectors_embedding_source_fkey" },
 )
 @ForeignKey(
   () => PolicyDocumentChunkEntity,
-  ["organizationId", "chunkId", "chunkRunId"],
-  ["organizationId", "id", "runId"],
+  ["chunkId", "chunkRunId"],
+  ["id", "runId"],
+  { name: "policy_vectors_chunk_source_fkey" },
 )
 @Check("embedding_vector_dimensions", "vector_dims(embedding)=dimensions")
 export class PolicyVectorEntity {
-  @PrimaryColumn({ type: "uuid", name: "organization_id" })
-  organizationId: string;
-  @PrimaryColumn({ type: "uuid" }) id: string;
+  @PrimaryColumn({
+    type: "uuid",
+    primaryKeyConstraintName: "policy_vectors_pkey",
+  })
+  id: string;
   @Column({ type: "uuid", name: "embedding_run_id" }) embeddingRunId: string;
   @Column({ type: "uuid", name: "chunk_id" }) chunkId: string;
   @Column({ type: "uuid", name: "chunk_run_id" }) chunkRunId: string;

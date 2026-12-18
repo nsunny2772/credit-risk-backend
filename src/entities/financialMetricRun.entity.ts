@@ -5,15 +5,15 @@ import type { FinancialCalculation } from "@src/types/financial-metrics.types";
 import type calculateFinancialMetrics from "@utils/financial-metrics";
 
 @Entity({ name: "financial_metric_runs", schema: "underwriting" })
-@ForeignKey(
-  () => ApplicationEntity,
-  ["organizationId", "applicationId"],
-  ["organizationId", "id"],
-)
+@ForeignKey(() => ApplicationEntity, ["applicationId"], ["id"], {
+  name: "financial_metric_runs_application_id_fkey",
+})
 export class FinancialMetricRunEntity {
-  @PrimaryColumn({ type: "uuid", name: "organization_id" })
-  organizationId: string;
-  @PrimaryColumn({ type: "uuid" }) id: string;
+  @PrimaryColumn({
+    type: "uuid",
+    primaryKeyConstraintName: "financial_metric_runs_pkey",
+  })
+  id: string;
   @Column({ type: "uuid", name: "application_id" }) applicationId: string;
   @Column({ type: "integer", name: "application_revision" })
   applicationRevision: number;

@@ -9,10 +9,8 @@ import {
 } from "typeorm";
 
 import { ApplicationEntity } from "@src/entities/application.entity";
-import { OrganizationEntity } from "@src/entities/organization.entity";
 import type { DocumentType, DocumentStatus } from "@models/document.model";
 
-@Index("documents_global_id_key", ["id"], { unique: true })
 @Entity({ name: "documents", schema: "underwriting" })
 @Check(
   "documents_byte_size_check",
@@ -35,20 +33,10 @@ import type { DocumentType, DocumentStatus } from "@models/document.model";
   "((media_type = ANY (ARRAY['application/pdf'::text, 'image/png'::text, 'image/jpeg'::text, 'text/csv'::text])))",
 )
 @Unique("documents_object_key_key", ["objectKey"])
-@ForeignKey(
-  () => ApplicationEntity,
-  ["organizationId", "applicationId"],
-  ["organizationId", "id"],
-  { name: "documents_organization_id_application_id_fkey" },
-)
-@Unique("documents_organization_id_created_by_request_key_key", [
-  "organizationId",
-  "createdBy",
-  "requestKey",
-])
-@ForeignKey(() => OrganizationEntity, ["organizationId"], ["id"], {
-  name: "documents_organization_id_fkey",
+@ForeignKey(() => ApplicationEntity, ["applicationId"], ["id"], {
+  name: "documents_application_id_fkey",
 })
+@Unique("documents_created_by_request_key_key", ["createdBy", "requestKey"])
 @Check("documents_sha256_check", "((sha256 ~ '^[a-f0-9]{64}$'::text))")
 @Check(
   "documents_status_check",
@@ -59,12 +47,8 @@ import type { DocumentType, DocumentStatus } from "@models/document.model";
 export class DocumentEntity {
   @PrimaryColumn({
     type: "uuid",
-    name: "organization_id",
     primaryKeyConstraintName: "documents_pkey",
   })
-  organizationId: string;
-
-  @PrimaryColumn({ type: "uuid", primaryKeyConstraintName: "documents_pkey" })
   id: string;
 
   @Column({ type: "text", name: "kind" })

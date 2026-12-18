@@ -25,34 +25,18 @@ import type {
   "((error_category = ANY (ARRAY['INVALID_PAYLOAD'::text, 'INVALID_DOCUMENT'::text, 'STORAGE_UNAVAILABLE'::text, 'INFRASTRUCTURE_UNAVAILABLE'::text, 'TEXTRACT_UNAVAILABLE'::text, 'TEXTRACT_PERMANENT'::text, 'EXTRACTION_STORAGE_UNAVAILABLE'::text])))",
 )
 @Unique("document_processing_job_id_key", ["jobId"])
-@ForeignKey(
-  () => DocumentEntity,
-  ["organizationId", "documentId"],
-  ["organizationId", "id"],
-  { name: "document_processing_organization_id_document_id_fkey" },
-)
-@ForeignKey(
-  () => PolicyVersionEntity,
-  ["organizationId", "policyVersionId"],
-  ["organizationId", "id"],
-  { name: "document_processing_organization_id_policy_version_id_fkey" },
-)
-@Unique("document_processing_organization_id_policy_version_id_key", [
-  "organizationId",
-  "policyVersionId",
-])
+@ForeignKey(() => DocumentEntity, ["documentId"], ["id"], {
+  name: "document_processing_document_id_fkey",
+})
+@ForeignKey(() => PolicyVersionEntity, ["policyVersionId"], ["id"], {
+  name: "document_processing_policy_version_id_fkey",
+})
+@Unique("document_processing_policy_version_id_key", ["policyVersionId"])
 @Check(
   "document_processing_stage_check",
   "((status = ANY (ARRAY['UPLOADED'::text, 'QUEUED'::text, 'PROCESSING'::text, 'PROCESSED'::text, 'TEXTRACT_PROCESSING'::text, 'NORMALIZING'::text, 'VALIDATING'::text, 'PARSED'::text, 'CHUNKING'::text, 'CHUNKED'::text, 'REVIEW_REQUIRED'::text, 'FAILED'::text])))",
 )
 export class ProcessingEntity {
-  @PrimaryColumn({
-    type: "uuid",
-    name: "organization_id",
-    primaryKeyConstraintName: "document_processing_pkey",
-  })
-  organizationId: string;
-
   @PrimaryColumn({
     type: "uuid",
     name: "document_id",

@@ -6,25 +6,19 @@ import type { ReportSnapshot } from "@src/types/report.types";
 import { ReportStatus } from "@constants/report.constants";
 
 @Entity({ name: "assessment_reports", schema: "underwriting" })
-@ForeignKey(
-  () => UnderwritingAssessmentEntity,
-  ["organizationId", "assessmentId"],
-  ["organizationId", "id"],
-)
-@ForeignKey(
-  () => ReviewEventEntity,
-  ["organizationId", "reviewEventId"],
-  ["organizationId", "id"],
-)
-@Unique("assessment_report_version", [
-  "organizationId",
-  "assessmentId",
-  "version",
-])
+@ForeignKey(() => UnderwritingAssessmentEntity, ["assessmentId"], ["id"], {
+  name: "assessment_reports_assessment_id_fkey",
+})
+@ForeignKey(() => ReviewEventEntity, ["reviewEventId"], ["id"], {
+  name: "assessment_reports_review_event_id_fkey",
+})
+@Unique("assessment_report_version", ["assessmentId", "version"])
 export class AssessmentReportEntity {
-  @PrimaryColumn({ type: "uuid", name: "organization_id" })
-  organizationId: string;
-  @PrimaryColumn({ type: "uuid" }) id: string;
+  @PrimaryColumn({
+    type: "uuid",
+    primaryKeyConstraintName: "assessment_reports_pkey",
+  })
+  id: string;
   @Column({ type: "uuid", name: "application_id" }) applicationId: string;
   @Column({ type: "uuid", name: "assessment_id" }) assessmentId: string;
   @Column({ type: "uuid", name: "review_event_id" }) reviewEventId: string;

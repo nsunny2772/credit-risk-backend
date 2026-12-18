@@ -15,20 +15,10 @@ import type {
   "document_progress_stages_stage_check",
   "((stage = ANY (ARRAY['UPLOADED'::text, 'QUEUED'::text, 'TEXTRACT_SUBMITTED'::text, 'TEXTRACT_PROCESSING'::text, 'TEXTRACT_COMPLETED'::text, 'NORMALIZATION_PROCESSING'::text, 'NORMALIZATION_COMPLETED'::text, 'QUALITY_VALIDATION'::text, 'METADATA_EXTRACTION'::text, 'CHUNKING'::text, 'COMPLETED'::text])))",
 )
-@ForeignKey(
-  () => DocumentEntity,
-  ["organizationId", "documentId"],
-  ["organizationId", "id"],
-  { name: "document_progress_stages_document_fkey" },
-)
+@ForeignKey(() => DocumentEntity, ["documentId"], ["id"], {
+  name: "document_progress_stages_document_fkey",
+})
 export class DocumentProgressStageEntity {
-  @PrimaryColumn({
-    type: "uuid",
-    name: "organization_id",
-    primaryKeyConstraintName: "document_progress_stages_pkey",
-  })
-  organizationId: string;
-
   @PrimaryColumn({
     type: "uuid",
     name: "document_id",

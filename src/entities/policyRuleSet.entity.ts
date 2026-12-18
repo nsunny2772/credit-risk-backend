@@ -17,20 +17,20 @@ import type {
 
 @Index("one_active_policy_rule_set", { synchronize: false })
 @Entity({ name: "policy_rule_sets", schema: "underwriting" })
-@ForeignKey(
-  () => PolicyVersionEntity,
-  ["organizationId", "policyVersionId"],
-  ["organizationId", "id"],
-)
-@Unique("rule_set_version", ["organizationId", "policyVersionId", "version"])
+@ForeignKey(() => PolicyVersionEntity, ["policyVersionId"], ["id"], {
+  name: "policy_rule_sets_policy_version_id_fkey",
+})
+@Unique("rule_set_version", ["policyVersionId", "version"])
 @Check(
   "rule_set_status",
   "status IN ('candidate','reviewed','active','retired')",
 )
 export class PolicyRuleSetEntity {
-  @PrimaryColumn({ type: "uuid", name: "organization_id" })
-  organizationId: string;
-  @PrimaryColumn({ type: "uuid" }) id: string;
+  @PrimaryColumn({
+    type: "uuid",
+    primaryKeyConstraintName: "policy_rule_sets_pkey",
+  })
+  id: string;
   @Column({ type: "uuid", name: "policy_version_id" }) policyVersionId: string;
   @Column({ type: "text" }) version: string;
   @Column({ type: "jsonb" }) definition: RuleSetDefinition;

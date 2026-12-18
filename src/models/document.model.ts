@@ -112,7 +112,6 @@ export interface DocumentRecord {
   lifecycleStatus?: string;
   indexingStatus?: string;
   productCodes?: string[];
-  organizationId: string;
   id: string;
   type: DocumentType;
   applicationId: string | null;
@@ -167,7 +166,6 @@ export const publicDocument = (row: DocumentRecord) => ({
 
 export interface DocumentContext {
   identity: Identity;
-  organizationId: string;
 }
 export interface DocumentSelection extends DocumentContext {
   id: string;

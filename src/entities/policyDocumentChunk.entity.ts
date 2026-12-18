@@ -12,22 +12,22 @@ import type { ChunkType } from "@constants/chunking.constants";
 import type { ChunkMetadata } from "@src/types/chunking.types";
 
 @Entity({ name: "policy_document_chunks", schema: "underwriting" })
-@ForeignKey(
-  () => PolicyChunkRunEntity,
-  ["organizationId", "runId"],
-  ["organizationId", "id"],
-)
-@Unique("document_chunk_order", ["organizationId", "runId", "chunkIndex"])
+@ForeignKey(() => PolicyChunkRunEntity, ["runId"], ["id"], {
+  name: "policy_document_chunks_run_id_fkey",
+})
+@Unique("document_chunk_order", ["runId", "chunkIndex"])
 @Check(
   "document_chunk_nonempty",
   "length(btrim(text))>0 AND token_count>0 AND page_start>0 AND page_end>=page_start AND chunk_index>=0",
 )
 @Check("document_chunk_type", "type IN ('TEXT','LIST','TABLE')")
-@Unique("chunk_vector_source", ["organizationId", "id", "runId"])
+@Unique("chunk_vector_source", ["id", "runId"])
 export class PolicyDocumentChunkEntity {
-  @PrimaryColumn({ type: "uuid", name: "organization_id" })
-  organizationId: string;
-  @PrimaryColumn({ type: "uuid" }) id: string;
+  @PrimaryColumn({
+    type: "uuid",
+    primaryKeyConstraintName: "policy_document_chunks_pkey",
+  })
+  id: string;
   @Column({ type: "uuid", name: "run_id" }) runId: string;
   @Column({ type: "integer", name: "chunk_index" }) chunkIndex: number;
   @Column({ type: "text" }) type: ChunkType;

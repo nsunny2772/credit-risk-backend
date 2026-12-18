@@ -6,24 +6,22 @@ import type { UnderwritingAgents } from "@src/types/underwriting-assessment.type
 import { UnderwritingAssessmentStatus } from "@constants/underwriting-assessment.constants";
 
 @Entity({ name: "assessment_runs", schema: "underwriting" })
-@ForeignKey(
-  () => ApplicationEntity,
-  ["organizationId", "applicationId"],
-  ["organizationId", "id"],
-)
-@ForeignKey(
-  () => PolicyVersionEntity,
-  ["organizationId", "policyVersionId"],
-  ["organizationId", "id"],
-)
+@ForeignKey(() => ApplicationEntity, ["applicationId"], ["id"], {
+  name: "assessment_runs_application_id_fkey",
+})
+@ForeignKey(() => PolicyVersionEntity, ["policyVersionId"], ["id"], {
+  name: "assessment_runs_policy_version_id_fkey",
+})
 @Check(
   "assessment_run_status",
   "status IN ('queued','running','completed','partial_failure')",
 )
 export class UnderwritingAssessmentEntity {
-  @PrimaryColumn({ type: "uuid", name: "organization_id" })
-  organizationId: string;
-  @PrimaryColumn({ type: "uuid" }) id: string;
+  @PrimaryColumn({
+    type: "uuid",
+    primaryKeyConstraintName: "assessment_runs_pkey",
+  })
+  id: string;
   @Column({ type: "uuid", name: "application_id" }) applicationId: string;
   @Column({ type: "integer", name: "application_revision" })
   applicationRevision: number;

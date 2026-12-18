@@ -1,19 +1,7 @@
 import { z } from "zod";
 
-export const roles = [
-  "owner",
-  "admin",
-  "analyst",
-  "reviewer",
-  "viewer",
-] as const;
-export type OrganizationRole = (typeof roles)[number];
 export interface Identity {
   subject: string;
-}
-export interface TenantContext extends Identity {
-  organizationId: string;
-  role: OrganizationRole;
 }
 export const applicationSchema = z
   .object({
@@ -34,7 +22,6 @@ export const applicationSchema = z
 export type NewApplication = z.infer<typeof applicationSchema>;
 export interface LoanApplication extends NewApplication {
   id: string;
-  organizationId: string;
   status: string;
   createdBy: string;
   createdAt: string;

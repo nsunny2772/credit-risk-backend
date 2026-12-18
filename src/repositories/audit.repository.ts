@@ -15,7 +15,6 @@ export const recordAuditEvent = async ({
   await requireEntityManager(db)
     .getRepository(AuditEntity)
     .insert({
-      organizationId: actor.organizationId,
       id: uuid(),
       actorSubject: actor.subject,
       action,

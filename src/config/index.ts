@@ -17,11 +17,6 @@ const schema = yup.object({
     .min(1000)
     .max(50000)
     .default(20000),
-  POLICY_APPROVAL_MODE: yup
-    .string()
-    .oneOf(["independent", "shared_operator"])
-    .optional(),
-  LOCAL_WORKSPACE_ENABLED: yup.boolean().default(false),
   BEDROCK_ACCESS_KEY_ID: yup.string().trim().default(""),
   BEDROCK_SECRET_ACCESS_KEY: yup.string().trim().default(""),
   BEDROCK_SESSION_TOKEN: yup.string().trim().default(""),
@@ -231,18 +226,6 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env) => {
         sessionToken: BEDROCK_SESSION_TOKEN || undefined,
       }
     : undefined;
-  if (
-    settings.LOCAL_WORKSPACE_ENABLED &&
-    (settings.NODE_ENV === "production" ||
-      settings.HOST !== "127.0.0.1" ||
-      settings.TRUST_PROXY_HOPS !== 0 ||
-      !["127.0.0.1", "localhost"].includes(
-        new URL(settings.ALLOWED_ORIGIN).hostname,
-      ))
-  )
-    throw new Error(
-      "Local workspace requires development, loopback binding and a local frontend origin",
-    );
   const databaseUrl = (env.DATABASE_URL ?? "")
     .trim()
     .replace(/^(['"])(.*)\1$/, "$2");
@@ -256,9 +239,6 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env) => {
     metadataConfidence: settings.POLICY_METADATA_CONFIDENCE,
     metadataMaximumPages: settings.POLICY_METADATA_MAX_PAGES,
     metadataMaximumCharacters: settings.POLICY_METADATA_MAX_CHARACTERS,
-    allowSelfPolicyApproval:
-      settings.NODE_ENV === "development" &&
-      settings.POLICY_APPROVAL_MODE !== "independent",
     policyEmbeddingEnabled: settings.POLICY_EMBEDDING_ENABLED,
     policyEmbeddingProvider: settings.POLICY_EMBEDDING_PROVIDER,
     policyEmbeddingModel: settings.POLICY_EMBEDDING_MODEL,
@@ -267,7 +247,6 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env) => {
     policyEmbeddingBatchSize: settings.POLICY_EMBEDDING_BATCH_SIZE,
     policyEmbeddingMaxChunks: settings.POLICY_EMBEDDING_MAX_CHUNKS,
     policyEmbeddingBatchDelayMs: settings.POLICY_EMBEDDING_BATCH_DELAY_MS,
-    localWorkspaceEnabled: settings.LOCAL_WORKSPACE_ENABLED,
     bedrockCredentials,
     cohereApiKey: (env.COHERE_API_KEY ?? "").trim(),
     chunkTargetTokens: settings.CHUNK_TARGET_TOKENS,
@@ -300,10 +279,6 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env) => {
     embeddingApiKey: (env.EMBEDDING_API_KEY ?? "").trim(),
     embeddingRevision: (env.EMBEDDING_REVISION ?? "").trim(),
     applicationMode: settings.APPLICATION_MODE,
-    authBaseUrl: (env.AUTH_BASE_URL ?? "").trim(),
-    authJwksUrl: (env.AUTH_JWKS_URL ?? "").trim(),
-    authIssuer: (env.AUTH_ISSUER ?? "").trim(),
-    authAudience: (env.AUTH_AUDIENCE ?? "").trim(),
     evidenceEnabled: settings.EVIDENCE_ENABLED,
     investigationsEnabled: settings.INVESTIGATIONS_ENABLED,
     underwritingAssessmentEnabled:

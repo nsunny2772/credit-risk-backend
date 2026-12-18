@@ -1,11 +1,6 @@
 import type { EntityManager, QueryRunner } from "typeorm";
 import type { QueryResultRow } from "pg";
 
-import type {
-  Identity,
-  OrganizationRole,
-  TenantContext,
-} from "@models/underwriting.model";
 import type { createDatabase } from "@connection/database";
 
 export interface DatabaseQueryResult<Row> {
@@ -31,15 +26,3 @@ export interface DataSourceInput {
 }
 export type Database = ReturnType<typeof createDatabase>;
 export type HealthDatabase = Pick<Database, "configured" | "check">;
-
-export interface TenantSessionInput<T> {
-  identity: Identity;
-  organizationId: string;
-  run: (db: DatabaseSession) => Promise<T>;
-}
-export interface TenantAuthorizationInput<T> {
-  identity: Identity;
-  organizationId: string;
-  allowed: readonly OrganizationRole[];
-  run: (db: DatabaseSession, context: TenantContext) => Promise<T>;
-}

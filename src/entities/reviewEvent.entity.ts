@@ -4,16 +4,16 @@ import { UnderwritingAssessmentEntity } from "@src/entities/underwritingAssessme
 import type { ReviewAction, ReviewState } from "@constants/review.constants";
 
 @Entity({ name: "review_events", schema: "underwriting" })
-@ForeignKey(
-  () => UnderwritingAssessmentEntity,
-  ["organizationId", "assessmentId"],
-  ["organizationId", "id"],
-)
-@Unique("review_revision", ["organizationId", "assessmentId", "revision"])
+@ForeignKey(() => UnderwritingAssessmentEntity, ["assessmentId"], ["id"], {
+  name: "review_events_assessment_id_fkey",
+})
+@Unique("review_revision", ["assessmentId", "revision"])
 export class ReviewEventEntity {
-  @PrimaryColumn({ type: "uuid", name: "organization_id" })
-  organizationId: string;
-  @PrimaryColumn({ type: "uuid" }) id: string;
+  @PrimaryColumn({
+    type: "uuid",
+    primaryKeyConstraintName: "review_events_pkey",
+  })
+  id: string;
   @Column({ type: "uuid", name: "assessment_id" }) assessmentId: string;
   @Column({ type: "integer" }) revision: number;
   @Column({ type: "text" }) action: ReviewAction;

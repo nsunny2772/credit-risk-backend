@@ -33,23 +33,16 @@ import type { RawPart, ExtractionQuality } from "@src/types/extraction.types";
   "policy_extractions_normalized_sha256_check",
   "((normalized_sha256 ~ '^[a-f0-9]{64}$'::text))",
 )
-@ForeignKey(
-  () => DocumentEntity,
-  ["organizationId", "documentId"],
-  ["organizationId", "id"],
-  { name: "policy_extractions_organization_id_document_id_fkey" },
-)
-@Unique("policy_extractions_organization_id_document_id_pipeline_ver_key", [
-  "organizationId",
+@ForeignKey(() => DocumentEntity, ["documentId"], ["id"], {
+  name: "policy_extractions_document_id_fkey",
+})
+@Unique("policy_extractions_document_id_pipeline_ver_key", [
   "documentId",
   "pipelineVersion",
 ])
-@ForeignKey(
-  () => PolicyVersionEntity,
-  ["organizationId", "policyVersionId"],
-  ["organizationId", "id"],
-  { name: "policy_extractions_organization_id_policy_version_id_fkey" },
-)
+@ForeignKey(() => PolicyVersionEntity, ["policyVersionId"], ["id"], {
+  name: "policy_extractions_policy_version_id_fkey",
+})
 @Check(
   "policy_extractions_parser_name_check",
   "((parser_name = 'AWS_TEXTRACT'::text))",
@@ -66,20 +59,8 @@ import type { RawPart, ExtractionQuality } from "@src/types/extraction.types";
   "policy_extractions_source_sha256_check",
   "((source_sha256 ~ '^[a-f0-9]{64}$'::text))",
 )
-@Unique("extraction_chunk_source", [
-  "organizationId",
-  "id",
-  "documentId",
-  "policyVersionId",
-])
+@Unique("extraction_chunk_source", ["id", "documentId", "policyVersionId"])
 export class PolicyExtractionEntity {
-  @PrimaryColumn({
-    type: "uuid",
-    primaryKeyConstraintName: "policy_extractions_pkey",
-    name: "organization_id",
-  })
-  organizationId: string;
-
   @PrimaryColumn({
     type: "uuid",
     primaryKeyConstraintName: "policy_extractions_pkey",

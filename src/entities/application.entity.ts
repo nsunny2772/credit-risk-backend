@@ -5,10 +5,7 @@ import {
   PrimaryColumn,
   Check,
   Unique,
-  ForeignKey,
 } from "typeorm";
-
-import { OrganizationEntity } from "@src/entities/organization.entity";
 
 import type { NewApplication } from "@models/underwriting.model";
 
@@ -22,14 +19,10 @@ import type { NewApplication } from "@models/underwriting.model";
   "((borrower_type = ANY (ARRAY['individual'::text, 'sole_proprietor'::text, 'partnership'::text, 'company'::text])))",
 )
 @Check("applications_currency_check", "((currency = 'INR'::text))")
-@Unique("applications_organization_id_created_by_request_key_key", [
-  "organizationId",
+@Unique("applications_created_by_request_key_key", [
   "createdBy",
   "requestKey",
 ])
-@ForeignKey(() => OrganizationEntity, ["organizationId"], ["id"], {
-  name: "applications_organization_id_fkey",
-})
 @Check(
   "applications_product_code_check",
   "(((length(product_code) >= 1) AND (length(product_code) <= 100)))",
@@ -52,13 +45,6 @@ import type { NewApplication } from "@models/underwriting.model";
 )
 @Index("applications_recent", { synchronize: false })
 export class ApplicationEntity {
-  @PrimaryColumn({
-    type: "uuid",
-    name: "organization_id",
-    primaryKeyConstraintName: "applications_pkey",
-  })
-  organizationId: string;
-
   @PrimaryColumn({
     type: "uuid",
     primaryKeyConstraintName: "applications_pkey",
