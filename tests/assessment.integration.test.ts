@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { createDatabase } from "@connection/database";
 import { loadConfig } from "@config";
-import type { SavedAssessment } from "@models/assessment.model";
+import type { SavedAssessment } from "@src/types/legacy/assessment.types";
 import createAssessmentRepository from "@repositories/assessment.repository";
 import { createApp } from "@src/app";
 import { withServer } from "@tests/http-test-server";

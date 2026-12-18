@@ -4,7 +4,7 @@ import type { DatabaseSession } from "@connection/database";
 import type {
   StatementVerification,
   StatementValues,
-} from "@models/statement-verification.model";
+} from "@src/validations/legacy/statement-verification.schema";
 import type { AppDatabase } from "@repositories/borrower.repository";
 import { AppError } from "@utils/app-error";
 

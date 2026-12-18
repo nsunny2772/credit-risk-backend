@@ -1,4 +1,4 @@
-import type { Policy } from "@models/borrower.model";
+import type { Policy } from "@src/types/legacy/borrower.types";
 import type { WorkbenchRepository } from "@repositories/workbench.repository";
 import {
   DEMO_POLICY_ID,

@@ -5,7 +5,7 @@ import type {
   Borrower,
   BorrowerWorkspace,
   Policy,
-} from "@models/borrower.model";
+} from "@src/types/legacy/borrower.types";
 import { AppError } from "@utils/app-error";
 
 export type AppDatabase = HealthDatabase &

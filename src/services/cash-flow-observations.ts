@@ -1,7 +1,7 @@
 import type {
   AssessmentInputs,
   CashFlowObservation,
-} from "@models/assessment.model";
+} from "@src/types/legacy/assessment.types";
 
 export const observeCashFlow = ({
   assessmentDate,

@@ -84,7 +84,7 @@ export interface InvestigationRun {
   createdAt: string;
   completedAt: string | null;
   inputs: Pick<
-    import("@models/borrower.model").BorrowerWorkspace,
+    import("@src/types/legacy/borrower.types").BorrowerWorkspace,
     "borrower" | "evidence"
   >;
   agents: Record<AgentName, AgentAttempt>;

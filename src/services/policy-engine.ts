@@ -5,8 +5,8 @@ import type {
   AssessmentResult,
   CalculationRow,
   LoanCheck,
-} from "@models/assessment.model";
-import type { Policy } from "@models/borrower.model";
+} from "@src/types/legacy/assessment.types";
+import type { Policy } from "@src/types/legacy/borrower.types";
 import { observeCashFlow } from "@services/cash-flow-observations";
 import { AppError } from "@utils/app-error";
 

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { verificationInputSchema } from "@models/statement-verification.model";
+import { verificationInputSchema } from "@src/validations/legacy/statement-verification.schema";
 import type { StatementVerificationRepository } from "@repositories/statement-verification.repository";
 import { AppError } from "@utils/app-error";
 

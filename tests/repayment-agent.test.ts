@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import type { BorrowerWorkspace } from "@models/borrower.model";
+import type { BorrowerWorkspace } from "@src/types/legacy/borrower.types";
 import createGrokService, {
   type GrokModel,
   type GrokRequest,
