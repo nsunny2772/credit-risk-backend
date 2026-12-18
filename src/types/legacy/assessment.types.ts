@@ -1,4 +1,8 @@
-import type { Borrower, Evidence, Policy } from "@models/borrower.model";
+import type {
+  Borrower,
+  Evidence,
+  Policy,
+} from "@src/types/legacy/borrower.types";
 
 export type CheckStatus =
   "criterion_met" | "criterion_not_met" | "out_of_scope" | "not_configured";

@@ -1,5 +1,5 @@
 import type { AppDatabase } from "@repositories/borrower.repository";
-import type { Policy } from "@models/borrower.model";
+import type { Policy } from "@src/types/legacy/borrower.types";
 import { AppError } from "@utils/app-error";
 
 const columns = `id, issuer, title, version, source_url AS "sourceUrl",

@@ -2,6 +2,7 @@ import { API_SHUTDOWN_TIMEOUT_MS } from "@constants/runtime.constants";
 import { createApp } from "@src/app";
 import { loadConfig } from "@config";
 import { createDatabase } from "@connection/database";
+import { closePolicyQueue } from "@services/policy-queue.service";
 import { createLogger } from "@utils/logger";
 
 const config = loadConfig();
@@ -19,6 +20,7 @@ const shutdown = async () => {
   timeout.unref();
   server.close(async () => {
     try {
+      await closePolicyQueue();
       await database.close();
     } catch {
       process.exitCode = 1;

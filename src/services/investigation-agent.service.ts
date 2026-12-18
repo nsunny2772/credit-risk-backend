@@ -7,7 +7,7 @@ import {
   findingsSchema,
   type AgentToolTrace,
   type InvestigationCitation,
-} from "@models/investigation.model";
+} from "@src/validations/legacy/investigation.schema";
 import type { CaseEvidenceContext } from "@services/case-evidence.service";
 import type { GrokModel } from "@services/grok.service";
 import { AppError } from "@utils/app-error";

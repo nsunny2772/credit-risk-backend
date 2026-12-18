@@ -1,7 +1,7 @@
 import { v4 as uuid } from "uuid";
 
 import type { DatabaseSession } from "@connection/database";
-import type { StatementDocument } from "@models/statement-document.model";
+import type { StatementDocument } from "@src/types/legacy/statement-document.types";
 import type { AppDatabase } from "@repositories/borrower.repository";
 import { AppError } from "@utils/app-error";
 

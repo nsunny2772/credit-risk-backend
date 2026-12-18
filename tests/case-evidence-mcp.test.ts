@@ -4,7 +4,7 @@ import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 
 import { createCaseEvidenceServer } from "@src/mcp/case-evidence";
-import type { BorrowerWorkspace } from "@models/borrower.model";
+import type { BorrowerWorkspace } from "@src/types/legacy/borrower.types";
 import { inputs } from "@tests/fixtures/assessment";
 
 const fixture = (): BorrowerWorkspace => {

@@ -1,7 +1,7 @@
 import { v4 as uuid } from "uuid";
 
 import type { DatabaseSession } from "@connection/database";
-import type { EvidenceRequest } from "@models/evidence-request.model";
+import type { EvidenceRequest } from "@src/types/legacy/evidence-request.types";
 import type { AppDatabase } from "@repositories/borrower.repository";
 import { AppError } from "@utils/app-error";
 

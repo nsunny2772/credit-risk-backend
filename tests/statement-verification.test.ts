@@ -7,7 +7,7 @@ import { v4 as uuid } from "uuid";
 import { createApp } from "@src/app";
 import { loadConfig } from "@config";
 import { createDatabase } from "@connection/database";
-import { verificationInputSchema } from "@models/statement-verification.model";
+import { verificationInputSchema } from "@src/validations/legacy/statement-verification.schema";
 import { withServer } from "@tests/http-test-server";
 
 const values = () => ({

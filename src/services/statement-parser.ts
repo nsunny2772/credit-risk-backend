@@ -2,8 +2,8 @@ import type {
   ExtractedField,
   ExtractedStatement,
   RawOcr,
-} from "@models/statement-extraction.model";
-import { rawOcrSchema } from "@models/statement-extraction.model";
+} from "@src/validations/legacy/statement-extraction.schema";
+import { rawOcrSchema } from "@src/validations/legacy/statement-extraction.schema";
 import { AppError } from "@utils/app-error";
 
 const months = [

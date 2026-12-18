@@ -6,7 +6,7 @@ import type {
   AgentName,
   InvestigationRun,
   StoredInvestigation,
-} from "@models/investigation.model";
+} from "@src/validations/legacy/investigation.schema";
 import createBorrowerRepository, {
   type AppDatabase,
 } from "@repositories/borrower.repository";

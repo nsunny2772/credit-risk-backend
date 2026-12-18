@@ -1,11 +1,11 @@
 import type { QueryResultRow } from "pg";
 
-import type { InvestigationRun } from "@models/investigation.model";
+import type { InvestigationRun } from "@src/validations/legacy/investigation.schema";
 import type {
   ActivityEvent,
   PortfolioBorrower,
   ReviewQueue,
-} from "@models/workbench.model";
+} from "@src/types/legacy/workbench.types";
 import type { AppDatabase } from "@repositories/borrower.repository";
 import { AppError } from "@utils/app-error";
 

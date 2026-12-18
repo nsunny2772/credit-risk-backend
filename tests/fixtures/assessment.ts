@@ -1,4 +1,4 @@
-import type { AssessmentInputs } from "@models/assessment.model";
+import type { AssessmentInputs } from "@src/types/legacy/assessment.types";
 import { DEMO_POLICY_ID } from "@services/policy-engine";
 
 export const inputs = (days = 96): AssessmentInputs => ({

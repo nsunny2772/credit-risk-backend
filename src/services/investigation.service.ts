@@ -2,7 +2,7 @@ import { validate as isUuid } from "uuid";
 import { z } from "zod";
 
 import type { Config } from "@config";
-import type { AgentName } from "@models/investigation.model";
+import type { AgentName } from "@src/validations/legacy/investigation.schema";
 import {
   agentNames,
   newAttempt,

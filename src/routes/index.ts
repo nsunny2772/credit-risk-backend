@@ -2,6 +2,7 @@ import { Router } from "express";
 
 import { loadConfig } from "@config";
 import type { RoutesInput } from "@src/types/routes.types";
+import createDocumentRoutes from "@routes/document.routes";
 import { createAssessmentRoutes } from "@routes/assessment.routes";
 import { createBorrowerRoutes } from "@routes/borrower.routes";
 import { createEvidenceRequestRoutes } from "@routes/evidence-request.routes";
@@ -16,6 +17,15 @@ export const createRoutes = ({
   config = loadConfig(),
 }: RoutesInput) => {
   const router = Router();
+  router.use(
+    "/api",
+    createDocumentRoutes(
+      database,
+      config.s3BucketName,
+      config.awsRegion,
+      config.redisUrl,
+    ),
+  );
   router.use("/health", createHealthRoutes(database));
   router.use("/api", createBorrowerRoutes(database));
   router.use("/api", createAssessmentRoutes(database));

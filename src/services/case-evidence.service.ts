@@ -1,4 +1,4 @@
-import type { BorrowerWorkspace } from "@models/borrower.model";
+import type { BorrowerWorkspace } from "@src/types/legacy/borrower.types";
 import type createPolicyRepository from "@repositories/policy.repository";
 import { AppError } from "@utils/app-error";
 

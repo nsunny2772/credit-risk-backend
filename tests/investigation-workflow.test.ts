@@ -6,7 +6,7 @@ import { v4 as uuid } from "uuid";
 import type {
   AgentName,
   StoredInvestigation,
-} from "@models/investigation.model";
+} from "@src/validations/legacy/investigation.schema";
 import {
   newAttempt,
   type InvestigationRepository,

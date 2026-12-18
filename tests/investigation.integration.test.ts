@@ -7,7 +7,7 @@ import { v4 as uuid } from "uuid";
 import { createApp } from "@src/app";
 import { loadConfig } from "@config";
 import { createDatabase } from "@connection/database";
-import type { InvestigationRun } from "@models/investigation.model";
+import type { InvestigationRun } from "@src/validations/legacy/investigation.schema";
 import createInvestigationRepository from "@repositories/investigation.repository";
 
 const url = process.env.INVESTIGATION_TEST_DATABASE_URL;

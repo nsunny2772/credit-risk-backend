@@ -1,6 +1,6 @@
-import type { CheckStatus } from "@models/assessment.model";
-import type { Borrower } from "@models/borrower.model";
-import type { EvidenceRequest } from "@models/evidence-request.model";
+import type { CheckStatus } from "@src/types/legacy/assessment.types";
+import type { Borrower } from "@src/types/legacy/borrower.types";
+import type { EvidenceRequest } from "@src/types/legacy/evidence-request.types";
 
 export interface PortfolioBorrower extends Borrower {
   overduePaise: string;

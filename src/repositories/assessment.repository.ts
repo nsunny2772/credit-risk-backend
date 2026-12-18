@@ -1,5 +1,5 @@
 import type { DatabaseSession } from "@connection/database";
-import type { SavedAssessment } from "@models/assessment.model";
+import type { SavedAssessment } from "@src/types/legacy/assessment.types";
 import createBorrowerRepository, {
   type AppDatabase,
 } from "@repositories/borrower.repository";

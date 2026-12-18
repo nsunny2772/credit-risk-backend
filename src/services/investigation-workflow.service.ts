@@ -5,7 +5,7 @@ import type {
   AgentName,
   AgentToolTrace,
   InvestigationRun,
-} from "@models/investigation.model";
+} from "@src/validations/legacy/investigation.schema";
 import {
   agentNames,
   newAttempt,
