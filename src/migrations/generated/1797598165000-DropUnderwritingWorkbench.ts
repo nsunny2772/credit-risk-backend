@@ -1,8 +1,6 @@
 import { MigrationInterface, QueryRunner } from "typeorm";
 
-export class DropUnderwritingWorkbench1797598165000
-  implements MigrationInterface
-{
+export class DropUnderwritingWorkbench1797598165000 implements MigrationInterface {
   name = "DropUnderwritingWorkbench1797598165000";
 
   public async up(queryRunner: QueryRunner): Promise<void> {

@@ -90,7 +90,6 @@ const python = process.env.OCR_TEST_PYTHON;
           createApp({
             database: db,
             config: loadConfig({
-              APPLICATION_MODE: "legacy_demo",
               EVIDENCE_ENABLED: "true",
               LOG_LEVEL: "silent",
               RATE_LIMIT_MAX: "1000",
