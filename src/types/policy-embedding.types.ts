@@ -42,7 +42,6 @@ export interface PrepareEmbeddingsInput extends EmbeddingSelection {
   profile: EmbeddingProfile;
 }
 export interface EmbeddingJob {
-  tenantId: string;
   runId: string;
 }
 export interface EmbeddingAttempt {
@@ -94,7 +93,6 @@ export interface EmbeddingMutation<T> {
 }
 export interface CurrentAcceptanceInput {
   manager: EntityManager;
-  organizationId: string;
   documentId: string;
 }
 export interface EmbeddingLoadInput extends EmbeddingAttempt {

@@ -9,7 +9,6 @@ const createReviewController = (service: ReviewService) => {
   const read = async (request: Request, response: Response) => {
     const result = await service.read({
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
       id: String(request.params.applicationId),
       assessmentId: z.uuid().parse(request.params.assessmentId),
     });
@@ -29,7 +28,6 @@ const createReviewController = (service: ReviewService) => {
     const result = await service.history({
       ...input.data,
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
       id: String(request.params.applicationId),
       assessmentId: z.uuid().parse(request.params.assessmentId),
     });
@@ -56,7 +54,6 @@ const createReviewController = (service: ReviewService) => {
       ...input.data,
       requestKey: key.data,
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
       id: String(request.params.applicationId),
       assessmentId: z.uuid().parse(request.params.assessmentId),
     });

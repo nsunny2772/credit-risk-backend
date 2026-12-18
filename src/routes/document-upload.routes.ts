@@ -36,7 +36,7 @@ export const createDocumentUploadRoutes = ({
   producer = createJobProducer({ config }),
   events,
 }: DocumentRoutesInput) => {
-  const router = Router({ mergeParams: true });
+  const router = Router();
   const costLimit = createCostLimit(config);
   const progress = createDocumentProgressService({
     database,

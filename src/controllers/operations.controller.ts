@@ -23,7 +23,6 @@ const createOperationsController = (service: OperationsService) => {
     const result = await service.inspect({
       ...input.data,
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
     });
     response.set("Cache-Control", "private, no-store").json(result);
   };

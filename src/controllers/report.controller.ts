@@ -17,7 +17,6 @@ const createReportController = (service: ReportService) => {
     const result = await service.create({
       requestKey: key.data,
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
       id: String(request.params.applicationId),
       assessmentId: z.uuid().parse(request.params.assessmentId),
     });
@@ -27,7 +26,6 @@ const createReportController = (service: ReportService) => {
     const result = await service.download({
       reportId: z.uuid().parse(request.params.reportId),
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
       id: String(request.params.applicationId),
       assessmentId: z.uuid().parse(request.params.assessmentId),
     });
@@ -36,7 +34,6 @@ const createReportController = (service: ReportService) => {
   const list = async (request: Request, response: Response) => {
     const result = await service.list({
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
       id: String(request.params.applicationId),
       assessmentId: z.uuid().parse(request.params.assessmentId),
     });

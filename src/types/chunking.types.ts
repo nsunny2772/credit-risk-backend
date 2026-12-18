@@ -181,7 +181,6 @@ export interface ChunkJobProducer extends JobProducer {
   enqueuePolicyChunks: (payload: ChunkJob) => Promise<void>;
 }
 export interface ChunkMutation<T> {
-  payload: Pick<ProcessPolicyDocumentJob, "tenantId">;
   run: (manager: EntityManager, db: DatabaseSession) => Promise<T>;
 }
 

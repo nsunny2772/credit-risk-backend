@@ -17,6 +17,10 @@ const schema = yup.object({
     .min(1000)
     .max(50000)
     .default(20000),
+  POLICY_APPROVAL_MODE: yup
+    .string()
+    .oneOf(["independent", "shared_operator"])
+    .optional(),
   BEDROCK_ACCESS_KEY_ID: yup.string().trim().default(""),
   BEDROCK_SECRET_ACCESS_KEY: yup.string().trim().default(""),
   BEDROCK_SESSION_TOKEN: yup.string().trim().default(""),
@@ -239,6 +243,9 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env) => {
     metadataConfidence: settings.POLICY_METADATA_CONFIDENCE,
     metadataMaximumPages: settings.POLICY_METADATA_MAX_PAGES,
     metadataMaximumCharacters: settings.POLICY_METADATA_MAX_CHARACTERS,
+    allowSelfPolicyApproval:
+      settings.NODE_ENV === "development" &&
+      settings.POLICY_APPROVAL_MODE !== "independent",
     policyEmbeddingEnabled: settings.POLICY_EMBEDDING_ENABLED,
     policyEmbeddingProvider: settings.POLICY_EMBEDDING_PROVIDER,
     policyEmbeddingModel: settings.POLICY_EMBEDDING_MODEL,

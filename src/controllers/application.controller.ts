@@ -12,29 +12,6 @@ import { AppError } from "@utils/app-error";
 
 const createApplicationController = (repository: ApplicationRepository) => {
   const identity = (response: Response) => response.locals.identity as Identity;
-  const organizationId = (request: Request) =>
-    z.string().uuid().parse(request.params.organizationId);
-  const organizations = async (_request: Request, response: Response) => {
-    const entries = await repository.organizations(identity(response));
-    response.json({ organizations: entries });
-  };
-  const createOrganization = async (request: Request, response: Response) => {
-    const input = z
-      .object({ name: z.string().trim().min(1).max(200) })
-      .strict()
-      .safeParse(request.body);
-    if (!input.success)
-      throw new AppError(
-        400,
-        "INVALID_ORGANIZATION",
-        "Provide an organization name",
-      );
-    const organization = await repository.createOrganization({
-      identity: identity(response),
-      name: input.data.name,
-    });
-    response.status(201).json(organization);
-  };
   const list = async (request: Request, response: Response) => {
     const cursor = z
       .object({ after: z.string().uuid().optional() })
@@ -48,7 +25,6 @@ const createApplicationController = (repository: ApplicationRepository) => {
       );
     const result = await repository.list({
       identity: identity(response),
-      organizationId: organizationId(request),
       after: cursor.data.after,
     });
     response.json(result);
@@ -64,7 +40,6 @@ const createApplicationController = (repository: ApplicationRepository) => {
       );
     const application = await repository.create({
       identity: identity(response),
-      organizationId: organizationId(request),
       input: input.data,
       requestKey: key.data,
     });
@@ -74,7 +49,6 @@ const createApplicationController = (repository: ApplicationRepository) => {
     const id = z.string().uuid().parse(request.params.applicationId);
     const application = await repository.find({
       identity: identity(response),
-      organizationId: organizationId(request),
       id,
     });
     response.json({
@@ -82,7 +56,7 @@ const createApplicationController = (repository: ApplicationRepository) => {
       score: {
         status: "not_configured",
         value: null,
-        reason: "No approved organization scoring methodology",
+        reason: "No approved scoring methodology configured",
       },
       eligibility: { status: "not_evaluated", recommendation: null },
       agents: underwritingAgents.map((agent) => ({
@@ -118,11 +92,10 @@ const createApplicationController = (repository: ApplicationRepository) => {
     const application = await repository.transition({
       ...input.data,
       identity: identity(response),
-      organizationId: organizationId(request),
       id: z.uuid().parse(request.params.applicationId),
     });
     response.set("Cache-Control", "private, no-store").json({ application });
   };
-  return { organizations, createOrganization, list, create, find, transition };
+  return { list, create, find, transition };
 };
 export default createApplicationController;

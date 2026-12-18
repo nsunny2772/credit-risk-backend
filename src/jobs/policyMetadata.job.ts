@@ -8,4 +8,4 @@ export const policyMetadataJobSchema = policyDocumentJobSchema
   .extend({ metadataVersion: z.literal(POLICY_METADATA_VERSION) })
   .strict();
 export const policyMetadataJobId = (input: MetadataJob) =>
-  `POLICY_METADATA-${input.tenantId}-${input.documentId}-${input.metadataVersion}`;
+  `POLICY_METADATA-${input.documentId}-${input.metadataVersion}`;

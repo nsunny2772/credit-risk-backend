@@ -11,7 +11,6 @@ import { throwError } from "@utils/throw-error";
 const createMetadataController = (service: MetadataService) => {
   const context = ({ request, response }: MetadataControllerContext) => ({
     identity: response.locals.identity,
-    organizationId: String(request.params.organizationId),
     id: String(request.params.documentId),
   });
   const inspect = async (request: Request, response: Response) => {

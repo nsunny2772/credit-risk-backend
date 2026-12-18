@@ -19,7 +19,6 @@ export interface ReviewHistoryInput extends AssessmentSelectionInput {
 }
 export interface ReviewSnapshotInput {
   manager: EntityManager;
-  organizationId: string;
   applicationId: string;
   assessmentId: string;
 }

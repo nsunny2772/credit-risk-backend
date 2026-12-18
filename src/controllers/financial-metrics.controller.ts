@@ -14,7 +14,6 @@ const createFinancialMetricsController = (service: FinancialMetricsService) => {
     }
     const result = await service.calculate({
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
       id: String(request.params.applicationId),
       calculation: input.data,
     });
@@ -23,7 +22,6 @@ const createFinancialMetricsController = (service: FinancialMetricsService) => {
   const list = async (request: Request, response: Response) => {
     const result = await service.list({
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
       id: String(request.params.applicationId),
     });
     response.set("Cache-Control", "private, no-store").json(result);

@@ -5,11 +5,9 @@ import type {
   DocumentStageStatus,
   DocumentOverallStatus,
 } from "@constants/document-progress.constants";
-import type { Identity } from "@models/underwriting.model";
 import type { AppDatabase } from "@repositories/borrower.repository";
 
 export interface DocumentProgressPayload {
-  tenantId: string;
   documentId: string;
 }
 
@@ -55,13 +53,10 @@ export interface DocumentProgressSnapshot {
 }
 
 export interface DocumentProgressNotice {
-  organizationId: string;
   event: DocumentProgressSnapshot;
 }
 
 export interface DocumentProgressStatusInput {
-  identity: Identity;
-  organizationId: string;
   documentId: string;
 }
 
@@ -110,7 +105,6 @@ export interface DocumentEventsService {
 }
 
 export interface DocumentStreamInput {
-  organizationId: string;
   documentId: string;
   response: import("express").Response;
   initial: DocumentProgressSnapshot;

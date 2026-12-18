@@ -18,7 +18,6 @@ const createPolicyExtractionController = (service: DocumentService) => {
       );
     const result = await service.inspect({
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
       id: String(request.params.documentId),
       page: query.data.page,
     });
@@ -37,7 +36,6 @@ const createPolicyExtractionController = (service: DocumentService) => {
       );
     const result = await service.rawDownload({
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
       id: String(request.params.documentId),
       part: query.data.part,
     });

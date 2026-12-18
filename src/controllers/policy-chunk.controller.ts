@@ -25,7 +25,6 @@ const createPolicyChunkController = ({
     }
     const result = await repository.inspect({
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
       id: String(request.params.documentId),
       ...query.data,
     });
@@ -43,7 +42,6 @@ const createPolicyChunkController = ({
     }
     const result = await requests.request({
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
       id: String(request.params.documentId),
     });
     response.status(202).set("Cache-Control", "private, no-store").json(result);

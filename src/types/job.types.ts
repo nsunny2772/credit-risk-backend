@@ -27,7 +27,6 @@ import type {
 } from "@constants/job.constants";
 
 export interface ProcessPolicyDocumentJob {
-  tenantId: string;
   policyId: string;
   policyVersionId: string;
   documentId: string;
@@ -75,7 +74,6 @@ export interface ProcessingFinishInput {
 }
 export interface ProcessingEnqueueInput {
   identity: { subject: string };
-  organizationId: string;
   documentId: string;
 }
 export interface PolicyProcessingDependencies extends ExtractionPipelineDependencies {

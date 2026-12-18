@@ -3,7 +3,6 @@ import type { JobProducer } from "@src/types/job.types";
 import type { Identity } from "@models/underwriting.model";
 
 export interface QueueInspectionInput {
-  organizationId: string;
   state: "failed" | "active" | "waiting" | "delayed";
 }
 export interface QueueInspection {

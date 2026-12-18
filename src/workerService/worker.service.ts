@@ -12,7 +12,7 @@ import {
 } from "@src/jobs/policyMetadata.job";
 import { POLICY_METADATA_VERSION } from "@constants/policy-metadata.constants";
 import { DocumentEntity } from "@src/entities/document.entity";
-import createTenantService from "@services/tenant.service";
+import createSessionService from "@services/session.service";
 import { requireEntityManager } from "@utils/entity-manager";
 import createUnderwritingAssessmentRepository from "@repositories/underwritingAssessment.repository";
 import createUnderwritingAssessmentWorkflow from "@services/underwritingAssessmentWorkflow.service";
@@ -90,7 +90,7 @@ const createWorkerService = ({
     storage,
     producer,
   });
-  const sessions = createTenantService(database);
+  const sessions = createSessionService(database);
   const embeddings = createPolicyEmbeddingRepository({ database });
   const embeddingProvider = createPolicyEmbeddingProvider({ config });
   const localIndexing = createLocalPolicyIndexingService({
@@ -212,16 +212,11 @@ const createWorkerService = ({
             "documentId" in parsed.data
           ) {
             const sourcePayload = policyDocumentJobSchema.parse(parsed.data);
-            const uploadFirst = await sessions.session({
-              identity: { subject: "background-worker" },
-              organizationId: parsed.data.tenantId,
+            const uploadFirst = await sessions.run({
               run: async (db) => {
                 const document = await requireEntityManager(db)
                   .getRepository(DocumentEntity)
-                  .findOneBy({
-                    organizationId: parsed.data.tenantId,
-                    id: sourcePayload.documentId,
-                  });
+                  .findOneBy({ id: sourcePayload.documentId });
                 return document?.uploadFirst === true;
               },
             });
@@ -344,7 +339,6 @@ const createWorkerService = ({
               },
             }).update({
               payload: {
-                tenantId: parsed.data.tenantId,
                 documentId: parsed.data.documentId,
               },
               update: {

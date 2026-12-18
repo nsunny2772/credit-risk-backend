@@ -10,7 +10,6 @@ import type { ObjectStorageService } from "@src/types/storage.types";
 import type { JobProducer } from "@src/types/job.types";
 
 export interface BorrowerExtractionJob {
-  tenantId: string;
   runId: string;
 }
 export interface BorrowerExtractionUpdate {

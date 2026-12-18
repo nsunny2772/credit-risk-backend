@@ -28,7 +28,6 @@ export type UnderwritingAgents = Record<
   UnderwritingAgentState
 >;
 export interface AssessmentJob {
-  tenantId: string;
   assessmentId: string;
 }
 export interface AssessmentStartInput extends ApplicationSelectionInput {

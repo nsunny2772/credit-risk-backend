@@ -23,7 +23,6 @@ const createPolicyEmbeddingController = (
     }
     const result = await service.accept({
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
       id: String(request.params.documentId),
       ...input.data,
     });
@@ -40,7 +39,6 @@ const createPolicyEmbeddingController = (
     }
     const result = await service.request({
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
       id: String(request.params.documentId),
       ...input.data,
     });
@@ -49,7 +47,6 @@ const createPolicyEmbeddingController = (
   const inspect = async (request: Request, response: Response) => {
     const result = await service.inspect({
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
       id: String(request.params.documentId),
     });
     response.set("Cache-Control", "private, no-store").json(result);

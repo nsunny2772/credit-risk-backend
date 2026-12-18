@@ -24,7 +24,6 @@ const createUnderwritingAssessmentController = (
       ...input.data,
       requestKey: key.data,
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
       id: String(request.params.applicationId),
     });
     response.status(202).set("Cache-Control", "private, no-store").json(result);
@@ -47,7 +46,6 @@ const createUnderwritingAssessmentController = (
       requestKey: key.data,
       assessmentId: id.data,
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
       id: String(request.params.applicationId),
     });
     response.status(202).set("Cache-Control", "private, no-store").json(result);
@@ -59,7 +57,6 @@ const createUnderwritingAssessmentController = (
     const result = await service.find({
       assessmentId: id.data,
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
       id: String(request.params.applicationId),
     });
     response.set("Cache-Control", "private, no-store").json(result);
@@ -67,7 +64,6 @@ const createUnderwritingAssessmentController = (
   const list = async (request: Request, response: Response) => {
     const result = await service.list({
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
       id: String(request.params.applicationId),
     });
     response.set("Cache-Control", "private, no-store").json(result);

@@ -38,7 +38,6 @@ const createPolicyRetrievalController = ({
     const result = await service.search({
       ...parse(request),
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
     });
     response.set("Cache-Control", "private, no-store").json(result);
   };
@@ -46,7 +45,6 @@ const createPolicyRetrievalController = ({
     const result = await rag.answer({
       ...parse(request),
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
     });
     response.set("Cache-Control", "private, no-store").json(result);
   };

@@ -1,5 +1,4 @@
 import { Queue } from "bullmq";
-import { z } from "zod";
 
 import {
   policyMetadataJobId,
@@ -191,7 +190,6 @@ const createJobProducer = ({
     }
   };
   const inspect = async ({
-    organizationId,
     state,
   }: QueueInspectionInput): Promise<QueueInspection> => {
     if (!queue) {
@@ -200,11 +198,6 @@ const createJobProducer = ({
     }
     const records = await queue.getJobs([state], 0, 99, false);
     const jobs = records
-      .filter(
-        (job) =>
-          z.object({ tenantId: z.literal(organizationId) }).safeParse(job.data)
-            .success,
-      )
       .map((job) => ({
         id: job.id ?? "",
         type: job.name,

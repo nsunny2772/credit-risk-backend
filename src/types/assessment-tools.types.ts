@@ -13,7 +13,6 @@ import type { PolicyRetrievalService } from "@src/types/policy-retrieval.types";
 
 export interface AssessmentToolContext {
   identity: Identity;
-  organizationId: string;
   applicationId: string;
   policyVersionId: string;
   assessmentDate: string;

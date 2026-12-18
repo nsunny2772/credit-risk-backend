@@ -19,7 +19,6 @@ const createPolicyRulesController = (service: PolicyRulesService) => {
       );
     const result = await service.create({
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
       policyVersionId: policyVersionId.data,
       definition: definition.data,
       requestKey: key.data,
@@ -30,7 +29,6 @@ const createPolicyRulesController = (service: PolicyRulesService) => {
     const policyVersionId = z.uuid().parse(request.params.policyVersionId);
     const result = await service.list({
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
       policyVersionId,
     });
     response.set("Cache-Control", "private, no-store").json(result);
@@ -56,7 +54,6 @@ const createPolicyRulesController = (service: PolicyRulesService) => {
       ...input.data,
       ...ids.data,
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
     });
     response.set("Cache-Control", "private, no-store").json(result);
   };
@@ -76,7 +73,6 @@ const createPolicyRulesController = (service: PolicyRulesService) => {
       ...input.data,
       assessmentId: assessmentId.data,
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
       id: String(request.params.applicationId),
     });
     response.status(201).set("Cache-Control", "private, no-store").json(result);
@@ -86,7 +82,6 @@ const createPolicyRulesController = (service: PolicyRulesService) => {
     const result = await service.evaluations({
       assessmentId,
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
       id: String(request.params.applicationId),
     });
     response.set("Cache-Control", "private, no-store").json(result);
@@ -126,14 +121,12 @@ const createPolicyRulesController = (service: PolicyRulesService) => {
       requestKey: z.uuid().optional().parse(request.header("Idempotency-Key")),
       policyVersionId: id.data,
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
     });
     response.set("Cache-Control", "private, no-store").json(result);
   };
   const policyDetails = async (request: Request, response: Response) => {
     const result = await service.policyDetails({
       identity: response.locals.identity,
-      organizationId: String(request.params.organizationId),
       policyVersionId: z.uuid().parse(request.params.policyVersionId),
     });
     response.set("Cache-Control", "private, no-store").json(result);
