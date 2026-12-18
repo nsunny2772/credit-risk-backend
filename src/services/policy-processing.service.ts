@@ -16,7 +16,7 @@ import {
   InvalidPolicyPdfError,
 } from "@services/pdf-inspection.service";
 import { partitionPolicyPages } from "@services/policy-classification.service";
-import { savePolicyManifest } from "@services/policy-manifest.service";
+import { savePolicyManifest } from "@services/policy-artifacts.service";
 import { readPolicySource } from "@services/policy-source.service";
 
 export const createPolicyProcessingService = (
