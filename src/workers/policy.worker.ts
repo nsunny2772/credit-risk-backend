@@ -7,14 +7,17 @@ import {
   createBackgroundJobFailures,
   enqueueOrRetryBackgroundJob,
 } from "@services/background-job-failures.service";
+import { POLICY_ASSEMBLY } from "@constants/policy-assembly.constants";
 import { POLICY_EXTRACTION } from "@constants/policy-extraction.constants";
 import { POLICY_QUEUE } from "@constants/policy-queue.constants";
 import createDocumentRepository from "@repositories/document.repository";
+import { createPolicyAssemblyService } from "@services/policy-assembly.service";
 import { createPolicyProcessingService } from "@services/policy-processing.service";
 import { createPolicyRangeProcessingService } from "@services/policy-range-processing.service";
 import { createPolicyQueue } from "@services/policy-queue.service";
 import { InvalidPolicyPdfError } from "@services/pdf-inspection.service";
 import type { PolicyInspectionJob } from "@src/types/policy-queue.types";
+import { InvalidPolicyAssemblyError } from "@utils/policy-assembly-error";
 import { createLogger } from "@utils/logger";
 
 const config = loadConfig();
@@ -40,6 +43,11 @@ const rangeService = createPolicyRangeProcessingService(
   config.s3BucketName,
   config.awsRegion,
 );
+const assemblyService = createPolicyAssemblyService(
+  createDocumentRepository(database),
+  config.s3BucketName,
+  config.awsRegion,
+);
 const failures = createBackgroundJobFailures({
   queue,
   streamKey: "{" + queue.qualifiedName + "}:dlq",
@@ -51,6 +59,15 @@ const worker = new Worker<PolicyInspectionJob>(
   POLICY_QUEUE.NAME,
   async (job) => {
     try {
+      if (job.name === POLICY_ASSEMBLY.JOB) {
+        if (job.data.generation === undefined)
+          throw new UnrecoverableError(BACKGROUND_JOBS.PERMANENT_FAILURE);
+        await assemblyService.assemble(
+          { documentId: job.data.documentId, generation: job.data.generation },
+          job.attemptsMade + 1 >= POLICY_QUEUE.ATTEMPTS,
+        );
+        return;
+      }
       if (job.name === POLICY_EXTRACTION.RANGE_JOB) {
         if (
           job.data.rangeIndex === undefined ||
@@ -78,6 +95,8 @@ const worker = new Worker<PolicyInspectionJob>(
           pagesWithText: result.pagesWithText,
         });
     } catch (error) {
+      if (error instanceof InvalidPolicyAssemblyError)
+        throw new UnrecoverableError(BACKGROUND_JOBS.PERMANENT_FAILURE);
       if (error instanceof UnrecoverableError) throw error;
       if (error instanceof InvalidPolicyPdfError)
         throw new UnrecoverableError(BACKGROUND_JOBS.PERMANENT_FAILURE);
@@ -119,6 +138,15 @@ const recover = async () => {
           { documentId: document.id },
           { jobId: document.id },
         ),
+      );
+    }
+    const assembling = await assemblyService.findAssemblable();
+    for (const document of assembling) {
+      const job = await assemblyService.prepare(document.id);
+      if (!job) continue;
+      const jobId = "assemble-" + job.documentId + "-" + job.generation;
+      await enqueueOrRetryBackgroundJob(queue, jobId, () =>
+        queue.add(POLICY_ASSEMBLY.JOB, job, { jobId }),
       );
     }
     const extracting = await rangeService.findExtractable();

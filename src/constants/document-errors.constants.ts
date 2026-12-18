@@ -13,7 +13,8 @@ export const DOCUMENT_ERRORS = {
   },
   DOCUMENT_NOT_RETRYABLE: {
     code: "DOCUMENT_NOT_RETRYABLE",
-    message: "Only failed inspection or extraction stages can be retried",
+    message:
+      "Only failed inspection, extraction or assembly stages can be retried",
   },
   UPLOAD_NOT_READY: {
     code: "UPLOAD_NOT_READY",
