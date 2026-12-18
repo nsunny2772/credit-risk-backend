@@ -49,7 +49,6 @@ const createBorrowerDocumentProcessingService = ({
         contentType: "application/json",
         sha256,
         metadata: {
-          organizationid: payload.tenantId,
           documentid: document.id,
           sha256,
         },

@@ -123,11 +123,11 @@ const schema = yup.object({
   POLICY_QUEUE_NAME: yup
     .string()
     .matches(/^[a-zA-Z][a-zA-Z0-9_-]{0,99}$/)
-    .default("document-processing"),
+    .default("policy-processing"),
   JOB_QUEUE_PREFIX: yup
     .string()
     .matches(/^[a-zA-Z][a-zA-Z0-9_-]{0,99}$/)
-    .default("credit-risk-underwriting"),
+    .default("credit_risk"),
   WORKER_CONCURRENCY: yup.number().integer().min(1).max(10).default(2),
   WORKER_HEALTH_PORT: yup.number().integer().min(1).max(65535).default(3002),
   JOB_MAX_ATTEMPTS: yup.number().integer().min(1).max(10).default(3),

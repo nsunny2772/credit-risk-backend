@@ -24,7 +24,6 @@ export const verifyDocumentObject = async ({
     object.checksumSha256 !==
       Buffer.from(document.sha256, "hex").toString("base64") ||
     object.metadata.documentid !== document.id ||
-    object.metadata.organizationid !== document.organizationId ||
     object.metadata.sha256 !== document.sha256
   ) {
     const { code, message } = UPLOAD_METADATA_MISMATCH;

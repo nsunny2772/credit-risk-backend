@@ -10,22 +10,18 @@ export const buildPolicyDocumentKey = ({
 }: PolicyDocumentKeyInput) =>
   `policies/${id(policyId)}/versions/${id(versionId)}/original.pdf`;
 export const buildApplicationDocumentKey = ({
-  tenantId,
   applicationId,
   documentId,
 }: {
-  tenantId: string;
   applicationId: string;
   documentId: string;
 }) =>
-  `tenants/${id(tenantId)}/applications/${id(applicationId)}/documents/${id(documentId)}/original`;
+  `applications/${id(applicationId)}/documents/${id(documentId)}/original`;
 export const buildAssessmentReportKey = ({
-  tenantId,
   assessmentId,
 }: {
-  tenantId: string;
   assessmentId: string;
-}) => `tenants/${id(tenantId)}/reports/${id(assessmentId)}/report.pdf`;
+}) => `reports/${id(assessmentId)}/report.pdf`;
 
 export const buildExtractionArtifactKey = ({
   policyId,

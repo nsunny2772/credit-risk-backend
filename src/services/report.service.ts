@@ -62,7 +62,6 @@ const createReportService = ({ database, storage }: ReportDependencies) => {
         sha256,
         contentType: REPORT_CONTENT_TYPE,
         metadata: {
-          organizationid: record.organizationId,
           assessmentid: record.assessmentId,
           reportid: record.id,
           sha256,

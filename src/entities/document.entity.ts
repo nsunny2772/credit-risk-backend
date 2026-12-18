@@ -12,6 +12,7 @@ import { ApplicationEntity } from "@src/entities/application.entity";
 import { OrganizationEntity } from "@src/entities/organization.entity";
 import type { DocumentType, DocumentStatus } from "@models/document.model";
 
+@Index("documents_global_id_key", ["id"], { unique: true })
 @Entity({ name: "documents", schema: "underwriting" })
 @Check(
   "documents_byte_size_check",

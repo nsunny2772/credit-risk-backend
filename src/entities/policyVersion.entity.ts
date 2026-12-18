@@ -10,6 +10,7 @@ import {
 
 import { OrganizationEntity } from "@src/entities/organization.entity";
 
+@Index("policy_versions_global_id_key", ["id"], { unique: true })
 @Entity({ name: "policy_versions", schema: "underwriting" })
 @Check(
   "policy_versions_check",

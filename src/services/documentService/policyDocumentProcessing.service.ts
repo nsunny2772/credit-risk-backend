@@ -84,7 +84,6 @@ const createPolicyDocumentProcessingService = ({
       metadata: {
         sha256,
         documentid: attempt.payload.documentId,
-        organizationid: attempt.payload.tenantId,
       },
     });
     return { key, sha256, bytes: body.length };

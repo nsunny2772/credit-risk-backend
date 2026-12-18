@@ -29,8 +29,8 @@ const {
 const createUploadService = ({
   repository,
   storage,
-  producer,
-  processingRepository,
+  // producer,
+  // processingRepository,
   progress,
 }: UploadServiceDependencies) => {
   const logger = createLogger(LogLevel.INFO);
@@ -50,6 +50,7 @@ const createUploadService = ({
       update: { stage, status },
     });
   };
+  /*
   const enqueueDocument = async ({
     identity,
     organizationId,
@@ -66,6 +67,7 @@ const createUploadService = ({
       status: DocumentStageStatus.COMPLETED,
     });
   };
+  */
   const initializeUpload = async ({
     identity,
     organizationId,
@@ -114,7 +116,7 @@ const createUploadService = ({
         stage: DocumentProgressStage.UPLOADED,
         status: DocumentStageStatus.COMPLETED,
       });
-      await enqueueDocument({ identity, organizationId, id });
+      // await enqueueDocument({ identity, organizationId, id });
       const currentDocument = await repository.find({
         identity,
         organizationId,
@@ -149,11 +151,11 @@ const createUploadService = ({
         stage: DocumentProgressStage.UPLOADED,
         status: DocumentStageStatus.COMPLETED,
       });
-      await enqueueDocument({
-        identity,
-        organizationId,
-        id: completedDocument.id,
-      });
+      // await enqueueDocument({
+      //   identity,
+      //   organizationId,
+      //   id: completedDocument.id,
+      // });
       const currentDocument = await repository.find({
         identity,
         organizationId,
@@ -169,7 +171,6 @@ const createUploadService = ({
       sha256: sha256,
       metadata: {
         documentid: id,
-        organizationid: document.organizationId,
         sha256: sha256,
       },
     });
@@ -217,7 +218,7 @@ const createUploadService = ({
       s3Key: document.objectKey,
       status: DocumentUploadStatus.UPLOADED,
     });
-    await enqueueDocument({ identity, organizationId, id: stored.id });
+    // await enqueueDocument({ identity, organizationId, id: stored.id });
     const currentDocument = await repository.find({
       identity,
       organizationId,

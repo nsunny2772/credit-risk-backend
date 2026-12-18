@@ -352,7 +352,6 @@ const createDocumentRepository = (database: AppDatabase) => {
                 versionId: id,
               })
             : buildApplicationDocumentKey({
-                tenantId: organizationId,
                 applicationId: input.applicationId,
                 documentId: id,
               });

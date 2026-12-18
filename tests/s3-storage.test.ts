@@ -174,15 +174,14 @@ describe("generic S3 presigning with an explicit SDK transport double", () => {
     );
     assert.match(
       buildApplicationDocumentKey({
-        tenantId: tenant,
         applicationId: document,
         documentId: document,
       }),
-      /\/applications\//,
+      /^applications\//,
     );
     assert.match(
-      buildAssessmentReportKey({ tenantId: tenant, assessmentId: document }),
-      /\/reports\/.*\/report.pdf$/,
+      buildAssessmentReportKey({ assessmentId: document }),
+      /^reports\/.*\/report.pdf$/,
     );
     assert.throws(() =>
       buildPolicyDocumentKey({

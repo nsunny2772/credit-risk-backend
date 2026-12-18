@@ -166,7 +166,7 @@ const createReportRepository = ({
           reviewEventId: decision.id,
           version,
           snapshot,
-          objectKey: `tenants/${organizationId}/reports/${assessmentId}/${reportId}.html`,
+          objectKey: `reports/${assessmentId}/${reportId}.html`,
           storageNamespace,
           createdBy: actor.subject,
         });
